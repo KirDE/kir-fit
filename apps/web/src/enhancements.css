@@ -107,9 +107,9 @@
   width: 100%;
   padding: 0;
   border: 0;
-  background: #0b0f14;
+  background: var(--panel2);
   overflow: hidden;
-  color: #fff;
+  color: var(--text);
 }
 .zoomable-image > img {
   display: block;
@@ -126,8 +126,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #0b0f14cc;
-  border: 1px solid #ffffff44;
+  background: var(--panel);
+  border: 1px solid var(--line);
   font-size: 1.2rem;
 }
 .zoomable-image.compact {
@@ -174,7 +174,7 @@
   max-width: 100% !important;
   max-height: calc(100dvh - 210px) !important;
   object-fit: contain;
-  background: #050709;
+  background: var(--panel2);
 }
 .image-lightbox-content {
   padding: 18px 20px 22px;
@@ -203,9 +203,9 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  border: 1px solid #ffffff33;
-  background: #151a20dd;
-  color: #fff;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
   display: grid;
   place-items: center;
 }
@@ -240,9 +240,9 @@
   gap: 6px 14px;
   margin: 0 0 12px;
   padding: 18px;
-  border: 1px solid #40532f;
+  border: 1px solid var(--accent-border);
   border-radius: 20px;
-  background: linear-gradient(135deg, #1c2821, var(--panel));
+  background: linear-gradient(135deg, var(--accent-surface), var(--panel));
   color: var(--text);
   text-align: left;
 }
@@ -310,7 +310,7 @@
   border-radius: 22px;
   background: var(--panel);
 }
-.nutrition-protein.reached { border-color: #6d963c; }
+.nutrition-protein.reached { border-color: var(--accent); }
 .nutrition-protein > div:last-child { display: grid; gap: 5px; }
 .nutrition-protein > div:last-child > strong { font-size: 1.35rem; }
 .nutrition-protein span { color: var(--muted); }
@@ -392,7 +392,7 @@
 .nutrition-entry > strong,
 .nutrition-entry > small { text-align: right; }
 .nutrition-analysis-card { display: flex; padding: 0; overflow: hidden; }
-.nutrition-analysis-card.processing { border-color: #6e7a45; }
+.nutrition-analysis-card.processing { border-color: var(--accent-border); }
 .nutrition-analysis-card.manual_required { border-color: var(--danger); }
 .nutrition-analysis-open {
   min-width: 0;
@@ -453,7 +453,7 @@
 .nutrition-analyzing { min-height: 300px; display: grid; place-items: center; align-content: center; color: var(--muted); }
 .nutrition-analyzing i { width: 40px; height: 40px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 .nutrition-alert,
-.nutrition-estimate { padding: 12px; border: 1px solid #5a6544; border-radius: 12px; background: #272b1d; color: #e2eabf; }
+.nutrition-estimate { padding: 12px; border: 1px solid var(--accent-border); border-radius: 12px; background: var(--accent-surface); color: var(--text); }
 .nutrition-review { display: grid; gap: 14px; }
 .nutrition-review > label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
 .nutrition-item { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); }
@@ -465,7 +465,7 @@
 .nutrition-add-item,
 .nutrition-manual-link,
 .nutrition-delete { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); color: var(--text); }
-.nutrition-recognize-text { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #6e7a45; border-radius: 13px; background: #272b1d; color: var(--accent); font-weight: 800; }
+.nutrition-recognize-text { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--accent-border); border-radius: 13px; background: var(--accent-surface); color: var(--accent); font-weight: 800; }
 .nutrition-recognize-text:disabled { opacity: .55; }
 .nutrition-recognize-text svg { width: 19px; height: 19px; }
 .nutrition-delete { width: 100%; margin-top: 14px; color: var(--danger); }
@@ -491,7 +491,7 @@
 .nutrition-ai-correction { display: grid; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
 .nutrition-ai-correction label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
 .nutrition-ai-correction textarea { min-height: 92px; resize: vertical; }
-.nutrition-ai-correction button { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #6e7a45; border-radius: 13px; background: #272b1d; color: var(--accent); font-weight: 800; }
+.nutrition-ai-correction button { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--accent-border); border-radius: 13px; background: var(--accent-surface); color: var(--accent); font-weight: 800; }
 .nutrition-ai-correction button:disabled { opacity: .55; }
 .nutrition-questions { display: grid; gap: 12px; }
 .nutrition-questions fieldset { display: grid; gap: 8px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
@@ -556,6 +556,7 @@
   color: var(--muted);
 }
 .exercise-title-row {
+  padding-top: 18px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -675,9 +676,9 @@
   color: var(--text);
 }
 .confirm-danger {
-  border: 1px solid #ff6b6b88;
+  border: 1px solid var(--danger);
   background: var(--danger);
-  color: #fff;
+  color: var(--dangerText);
 }
 .settings-name {
   display: grid;
@@ -695,9 +696,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid #ff6b6b66;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
   border-radius: 12px;
-  background: #ff6b6b18;
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel));
   color: var(--danger);
   font-weight: 800;
 }
@@ -721,8 +722,8 @@
 }
 .completed-sets button {
   border: 0;
-  background: #223026;
-  color: #caff4a;
+  background: var(--accent-surface);
+  color: var(--accent);
   border-radius: 9px;
   padding: 7px 9px;
   font-size: 0.82rem;
@@ -745,7 +746,7 @@
   width: 100%;
   min-height: 42px;
   margin-top: 8px;
-  border: 1px solid #ff6b6b55;
+  border: 1px solid color-mix(in srgb, var(--danger) 33%, var(--line));
   border-radius: 11px;
   background: transparent;
   color: var(--danger);
@@ -1058,7 +1059,7 @@
 }
 .rest-menu { position: relative; }
 .rest-menu summary {
-  color: #eaf5e4;
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1092,9 +1093,9 @@
 
 .exercise-name-language { margin-top: 16px; }
 
-/* Manufacturer equipment images are letterboxed rather than cropped. */
+/* Keep the manufacturer image pixels intact; theme only the letterbox. */
 .workout-machine-tile > img,
-.zoomable-image > img { object-fit: contain; background: #fff; }
+.zoomable-image > img { object-fit: contain; background: var(--panel2); }
 .catalog-add-button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 14px 0; }
 .catalog-scope { color: var(--muted); font-size: .85rem; }
 
