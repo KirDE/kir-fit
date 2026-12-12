@@ -149,7 +149,7 @@ exercises.push(...catalog.optionalExercises.map((entry) => ({
   ...entry, images: [{ path: `/exercise-images/${entry.id}.webp` }], machines: [],
 })));
 
-type GuestPlan = { id: string; name: string; exercises: any[] };
+type GuestPlan = { id: string; name: string; exercises: any[]; orderChangedAt?: string };
 type State = {
   templates: GuestPlan[];
   assignments: { weekday: number; templateId: string }[];
@@ -291,12 +291,26 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     const templateId = body(init).templateId || state.assignments.find((entry) => entry.weekday === scheduledDay)?.templateId || state.templates[0].id;
     const template = state.templates.find((entry) => entry.id === templateId);
     if (!template) throw new Error("Workout not found");
+    const eligible = new Set(template.exercises.map((entry) => entry.exerciseId));
+    const previousWorkout = [...state.sessions].reverse()
+      .filter((item) => item.status === "completed" && item.templateId === template.id &&
+        (!template.orderChangedAt || item.startedAt >= template.orderChangedAt) &&
+        item.exercises.some((entry: any) => eligible.has(entry.exercise.id) && entry.sets.length))
+      .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))[0];
+    const firstSetTimes = new Map<string, number>();
+    for (const entry of previousWorkout?.exercises ?? []) {
+      if (!entry.sets.length) continue;
+      firstSetTimes.set(entry.exercise.id, Math.min(...entry.sets.map((set: any) => Date.parse(set.completedAt))));
+    }
+    const firstSetTime = (id: string) => firstSetTimes.get(id) ?? Number.MAX_SAFE_INTEGER;
+    const orderedExercises = [...template.exercises].sort((a, b) =>
+      firstSetTime(a.exerciseId) - firstSetTime(b.exerciseId));
     const s = {
       templateId: template.id, template: { id: template.id, name: template.name },
       id: crypto.randomUUID(),
       startedAt: new Date().toISOString(),
       status: "active",
-      exercises: template.exercises.map((config: any, i: number) => {
+      exercises: orderedExercises.map((config: any, i: number) => {
         const e = exercises.find((entry) => entry.id === config.exerciseId)!;
         const settings = state.exerciseSettings[e.id];
         return {
@@ -552,7 +566,11 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     const existing = method === "PATCH" ? state.templates.find((template) => template.id === planMatch[1]) : undefined;
     if (method === "PATCH" && !existing) throw new Error("Workout not found");
     if (state.templates.some((template) => template.id !== existing?.id && template.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("A workout with this name already exists");
-    const template = existing || { id: crypto.randomUUID(), name, exercises: [] };
+    const template: GuestPlan = existing || { id: crypto.randomUUID(), name, exercises: [] };
+    if (existing && (existing.exercises.length !== entries.length ||
+        existing.exercises.some((entry, index) => entry.exerciseId !== entries[index].exerciseId))) {
+      template.orderChangedAt = new Date().toISOString();
+    }
     template.name = name;
     template.exercises = entries.map((entry: any) => ({ ...template.exercises.find((item) => item.exerciseId === entry.exerciseId), ...entry, customized: true }));
     if (!existing) state.templates.push(template);

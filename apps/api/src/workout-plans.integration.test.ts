@@ -74,4 +74,37 @@ describe.skipIf(!process.env.DATABASE_URL)("named workout plans and schedule", (
     expect(next.body.exercises.map((e: any) => e.exercise.id)).toEqual(machineIds);
     expect(next.body.exercises.map((e: any) => e.plannedSets)).toEqual([2,5]);
   });
+  it("uses the first logged set from the latest completed workout of the same plan", async () => {
+    const start = (templateId: string) => post("/api/workouts/start").send({ templateId, clientMutationId: crypto.randomUUID() });
+    const createPlan = async (name: string) => {
+      const result = await post("/api/settings/workouts").send({ name, exercises: machineIds.map((id) => entry(id)) });
+      expect(result.status).toBe(201);
+      return result.body.templates.find((t: any) => t.name === name).id as string;
+    };
+    const repeatedPlan = await createPlan("Order test");
+    const anotherPlan = await createPlan("Independent plan");
+    const initial = await start(repeatedPlan);
+    const ids = (result: request.Response) => result.body.exercises.map((e: any) => e.exercise.id);
+    expect(initial.status).toBe(201);
+    expect(ids(initial)).toEqual(machineIds);
+    const [first, second] = initial.body.exercises;
+    for (const [exerciseId, setNumber] of [[second.id, 1], [first.id, 1], [second.id, 2]]) {
+      const saved = await post(`/api/workouts/${initial.body.id}/sets`).send({
+        workoutExerciseId: exerciseId, setNumber, weight: 20, reps: 10, clientMutationId: crypto.randomUUID(),
+      });
+      expect(saved.status).toBe(201);
+    }
+    const finish = async (id: string) => expect((await post(`/api/workouts/${id}/finish`).send({})).status).toBe(200);
+    await finish(initial.body.id);
+    const independent = await start(anotherPlan);
+    expect(ids(independent)).toEqual(machineIds);
+    await finish(independent.body.id);
+    const next = await start(repeatedPlan);
+    expect(ids(next)).toEqual([...machineIds].reverse());
+    await finish(next.body.id); // An empty completion doesn't erase the remembered order.
+    expect(ids(await start(repeatedPlan))).toEqual([...machineIds].reverse());
+    const settings = await get("/api/settings/program");
+    expect(settings.body.templates.find((t: any) => t.id === repeatedPlan).exercises.map((e: any) => e.exerciseId)).toEqual(machineIds);
+  });
+
 });

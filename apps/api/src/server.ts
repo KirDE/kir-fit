@@ -693,6 +693,35 @@ app.post(
         },
       },
     });
+    const recordedExercises = {
+      exerciseId: { in: template.exercises.map((entry) => entry.exerciseId) },
+      sets: { some: {} },
+    };
+    const previousWorkout = await prisma.workoutSession.findFirst({
+      where: {
+        userId: userId(req),
+        templateId: template.id,
+        status: "completed",
+        ...(template.orderChangedAt ? { startedAt: { gte: template.orderChangedAt } } : {}),
+        exercises: { some: recordedExercises },
+      },
+      orderBy: [{ finishedAt: "desc" }, { startedAt: "desc" }, { id: "desc" }],
+      select: {
+        exercises: {
+          where: recordedExercises,
+          select: {
+            exerciseId: true,
+            sets: { orderBy: { completedAt: "asc" }, take: 1, select: { completedAt: true } },
+          },
+        },
+      },
+    });
+    const firstSetTimes = new Map(previousWorkout?.exercises.map((entry) =>
+      [entry.exerciseId, entry.sets[0]?.completedAt.getTime()] as const));
+    const firstSetTime = (id: string) => firstSetTimes.get(id) ?? Number.MAX_SAFE_INTEGER;
+    // The template order breaks ties and supplies the order for exercises not logged.
+    const orderedExercises = [...template.exercises].sort((a, b) =>
+      firstSetTime(a.exerciseId) - firstSetTime(b.exerciseId));
     const previousInputs = new Map(
       await Promise.all(
         template.exercises.map(async (templateExercise) => {
@@ -733,11 +762,11 @@ app.post(
         templateId: template.id,
         clientMutationId: body.clientMutationId,
         exercises: {
-          create: template.exercises.map((t) => {
+          create: orderedExercises.map((t, index) => {
             const previous = previousInputs.get(t.exerciseId);
             return {
               exerciseId: t.exerciseId,
-              sortOrder: t.sortOrder,
+              sortOrder: index + 1,
               plannedSets:
                 body.introWeeks && t.exercise.exerciseType === "compound"
                   ? Math.min(2, t.sets)

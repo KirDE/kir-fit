@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { guestApi } from "./guest";
 import { getLanguage, tr } from "./i18n";
 
@@ -36,6 +36,37 @@ describe("guest persistence", () => {
       reps: 12,
     });
     expect(values.get("kirfit_guest_data_v1")).toContain('"weight":40');
+  });
+  it("restores guest order by first logged set until the plan is explicitly reordered", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const post = (path: string, payload: object = {}) => guestApi(path, { method: "POST", body: JSON.stringify(payload) });
+      const initial = await post("/workouts/start");
+      const [first, second, third, ...remaining] = initial.exercises;
+      const ids = (workout: any) => workout.exercises.map((e: any) => e.exercise.id);
+      for (const [exercise, setNumber] of [[third, 1], [second, 1], [third, 2]]) {
+        vi.setSystemTime(Date.now() + 1000);
+        await post(`/workouts/${initial.id}/sets`, { workoutExerciseId: exercise.id, setNumber, weight: 20, reps: 10 });
+      }
+      await post(`/workouts/${initial.id}/finish`);
+      const next = await post("/workouts/start");
+      expect(ids(next)).toEqual([third, second, first, ...remaining].map((e) => e.exercise.id));
+      expect(ids(await guestApi("/workouts/active"))).toEqual(ids(next));
+      await post(`/workouts/${next.id}/finish`);
+
+      const program = await guestApi("/settings/program");
+      const template = program.templates[0];
+      expect(template.exercises.map((e: any) => e.exerciseId)).toEqual(ids(initial));
+      const reordered = [...template.exercises.slice(1), template.exercises[0]];
+      vi.setSystemTime(Date.now() + 1000);
+      await guestApi(`/settings/workouts/${template.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: template.name, exercises: reordered }),
+      });
+      expect(ids(await post("/workouts/start"))).toEqual(reordered.map((e) => e.exerciseId));
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("starts without invented body weight and persists chosen training days", async () => {
     expect(await guestApi("/body-weight")).toEqual([]);
