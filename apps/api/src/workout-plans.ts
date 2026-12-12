@@ -53,14 +53,16 @@ export function registerWorkoutPlanRoutes(app: Express, prisma: PrismaClient, au
     const program = await programFor(userId(req));
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "WorkoutProgram" WHERE id = ${program.id} FOR UPDATE`;
-      const current = method === "patch" ? await tx.workoutTemplate.findFirstOrThrow({ where: { id: String(req.params.id), programId: program.id } }) : null;
+      const current = method === "patch" ? await tx.workoutTemplate.findFirstOrThrow({ where: { id: String(req.params.id), programId: program.id }, include: { exercises: { orderBy: { sortOrder: "asc" }, select: { exerciseId: true } } } }) : null;
       const duplicate = await tx.workoutTemplate.findFirst({ where: { programId: program.id, name: { equals: body.name, mode: "insensitive" }, ...(current ? { id: { not: current.id } } : {}) } });
       if (duplicate) throw Object.assign(new Error("A workout with this name already exists"), { status: 409 });
       const ids = body.exercises.map((entry) => entry.exerciseId);
       if (await tx.exercise.count({ where: { id: { in: ids }, archived: false } }) !== ids.length)
         throw Object.assign(new Error("Unknown or archived equipment"), { status: 400 });
+      const orderChanged = current && (current.exercises.length !== ids.length ||
+        current.exercises.some((entry, index) => entry.exerciseId !== ids[index]));
       const template = current
-        ? await tx.workoutTemplate.update({ where: { id: current.id }, data: { name: body.name } })
+        ? await tx.workoutTemplate.update({ where: { id: current.id }, data: { name: body.name, ...(orderChanged ? { orderChangedAt: new Date() } : {}) } })
         : await tx.workoutTemplate.create({ data: { programId: program.id, name: body.name } });
       await tx.workoutTemplateExercise.deleteMany({ where: { templateId: template.id, exerciseId: { notIn: ids } } });
       for (let i = 0; i < body.exercises.length; i++) {

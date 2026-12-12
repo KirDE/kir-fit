@@ -84,6 +84,7 @@ model WorkoutTemplate {
   programId String
   program   WorkoutProgram            @relation(fields: [programId], references: [id], onDelete: Cascade)
   name      String
+  orderChangedAt DateTime?
   exercises WorkoutTemplateExercise[]
   sessions  WorkoutSession[]
   dayAssignments WorkoutDayAssignment[]

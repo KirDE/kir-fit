@@ -77,6 +77,10 @@ Production uses `/opt/kir-fit/repo`, a root-owned `.env`, Docker Compose for the
   `/api/health` returns HTTP 200. Do not expose PostgreSQL on all interfaces.
 - Every session and set mutation has a client UUID, making retries idempotent.
 - The active session is restored on reload.
+- A new workout lists exercises by the first logged set in the most recent
+  completed workout for the same plan. Exercises without recorded sets follow
+  in template order. An explicit change to the template's exercises or their
+  order resets this preference; one-off machines are not added to the template.
 - Failed set writes are queued locally and synchronized after reconnect. Authenticated API responses are never placed in the shared service-worker cache.
 - Set completion is disabled after the planned count; server uniqueness constraints prevent duplicates.
 - Undo removes only the most recent active-workout set.
