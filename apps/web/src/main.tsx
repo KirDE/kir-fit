@@ -9,6 +9,8 @@ import {
   History as HistoryIcon,
   House,
   LineChart as ChartIcon,
+  Minus,
+  Pencil,
   Plus,
   Ellipsis,
   EllipsisVertical,
@@ -29,7 +31,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { api, isGuest, setGuest, setToken, token, uuid } from "./api";
+import { addWorkoutExercise, api, isGuest, setGuest, setToken, token, uuid } from "./api";
 import {
   startRegistration,
   startAuthentication,
@@ -51,6 +53,7 @@ import {
 import { paddedDomain } from "./chart";
 import type { Exercise, Session, WorkoutExercise } from "./types";
 import { Nutrition, NutritionDashboardCard } from "./Nutrition";
+import { ExercisePicker } from "./ExercisePicker";
 import { WorkoutPlans } from "./WorkoutPlans";
 import "./styles.css";
 import { registerSW } from "virtual:pwa-register";
@@ -627,6 +630,8 @@ export function Workout({ done }: { done: () => void }) {
   const [s, setS] = useState<Session | null | undefined>(),
     [index, setIndex] = useState(0),
     [exerciseOpen, setExerciseOpen] = useState(false),
+    [editing, setEditing] = useState(false),
+    [picking, setPicking] = useState(false),
     [restTimer, setRestTimer] = useState<RestTimerState | null>(null),
     [clockNow, setClockNow] = useState(() => Date.now()),
     [showCompleted, setShowCompleted] = useState(false),
@@ -854,8 +859,8 @@ export function Workout({ done }: { done: () => void }) {
     });
     setS(updated);
   };
-  const removeExercise = async () => {
-    if (!removeTarget || removalInFlight.current) return;
+  const removeExercise = async (target: WorkoutExercise) => {
+    if (removalInFlight.current || (editing && target.sets.length)) return;
     removalInFlight.current = true;
     setRemoving(true);
     setFinishError("");
@@ -865,11 +870,14 @@ export function Workout({ done }: { done: () => void }) {
       await Promise.all(pendingSetSaves.current);
       if (!isGuest() && !(await flushWorkoutSets(api, s.id)))
         throw new Error("Unsynced sets");
-      const updated = await api(`/workouts/${s.id}/exercises/${removeTarget.id}`, { method: "DELETE" });
+      const guard = editing ? "?onlyIfEmpty=true" : "";
+      const updated = await api<Session>(`/workouts/${s.id}/exercises/${target.id}${guard}`, { method: "DELETE" });
       setS(updated);
+      if (editing && updated.exercises.some((item) => item.id === target.id))
+        setFinishError(tr("exerciseHasSets"));
       setExerciseOpen(false);
       setIndex(0);
-      clearRest();
+      if (!editing) clearRest();
       setRemoveTarget(undefined);
     } catch {
       setFinishError(tr("removeExerciseError"));
@@ -911,6 +919,44 @@ export function Workout({ done }: { done: () => void }) {
     workoutMenuRef.current?.removeAttribute("open");
   };
 
+  const progress = (
+    <div className="progressbar">
+      <i style={{ width: `${(completedCount / Math.max(1, s.exercises.length)) * 100}%` }} />
+    </div>
+  );
+  if (editing) return (
+    <section className="workout workout-editing">
+      <div className="workout-top workout-edit-top">
+        <div>
+          <b>{tr("exercises")}</b>
+          <small>{tr("currentWorkoutOnly")}</small>
+        </div>
+        <button type="button" className="primary" disabled={removing} onClick={() => {
+          setEditing(false);
+          setFinishError("");
+        }}>
+          <Check size={18} /> {tr("done")}
+        </button>
+      </div>
+      {progress}
+      {finishError && <p className="error workout-error" role="alert">{finishError}</p>}
+      <WorkoutGrid exercises={s.exercises} onRemove={removeExercise} busy={removing} />
+      <button type="button" className="primary workout-add" disabled={removing}
+        onClick={() => { setFinishError(""); setPicking(true); }}>
+        <Plus /> {tr("addWorkoutExercise")}
+      </button>
+      {picking && <ExercisePicker
+        session={s}
+        onClose={() => setPicking(false)}
+        onAdd={async (id) => {
+          await Promise.all(pendingSetSaves.current);
+          setS(await addWorkoutExercise(s.id, id));
+          setPicking(false);
+        }}
+      />}
+    </section>
+  );
+
   return (
     <section className="workout">
       <div className="workout-top">
@@ -935,6 +981,15 @@ export function Workout({ done }: { done: () => void }) {
             <EllipsisVertical />
           </summary>
           <div>
+            {(!exerciseOpen || !ex) && (
+              <button type="button" onClick={() => {
+                setExerciseOpen(false);
+                setFinishError("");
+                setEditing(true);
+              }}>
+                <Pencil /> {tr("editExercises")}
+              </button>
+            )}
             <button type="button" onClick={toggleCompletedExercises}>
               {showCompleted ? <EyeOff /> : <Eye />}{" "}
               {showCompleted ? tr("hideCompleted") : tr("showAllExercises")}
@@ -961,11 +1016,7 @@ export function Workout({ done }: { done: () => void }) {
           </div>
         </DismissibleMenu>
       </div>
-      <div className="progressbar">
-        <i
-          style={{ width: `${(completedCount / Math.max(1, s.exercises.length)) * 100}%` }}
-        />
-      </div>
+      {progress}
       {finishError && <p className="error workout-error">{finishError}</p>}
       {((exerciseOpen && ex) || (rest !== null && rest > 0)) && (
         <div className="workout-detail-toolbar">
@@ -989,36 +1040,10 @@ export function Workout({ done }: { done: () => void }) {
         </div>
       )}
       {ex && !exerciseOpen ? (
-        <div className="workout-machine-grid" aria-label={tr("exercises")}>
-          {visibleExercises.map((exercise, exerciseIndex) => {
-            const name = exercise.customName || localizedName(exercise.exercise);
-            const completed = exercise.sets.length >= exercise.plannedSets;
-            return (
-              <button
-                type="button"
-                className="workout-machine-tile"
-                key={exercise.id}
-                aria-label={`${name} — ${exercise.sets.length} / ${exercise.plannedSets} ${tr("sets")}`}
-                onClick={() => {
-                  setIndex(exerciseIndex);
-                  setExerciseOpen(true);
-                }}
-              >
-                <img
-                  src={exercise.exercise.images[0]?.path || "/icon.svg"}
-                  alt=""
-                  loading="lazy"
-                />
-                <MachineProgress ex={exercise} />
-                <span className="workout-machine-name">{name}</span>
-                <small>
-                  {completed && <Check size={14} aria-hidden="true" />}
-                  {exercise.sets.length} / {exercise.plannedSets} {tr("sets")}
-                </small>
-              </button>
-            );
-          })}
-        </div>
+        <WorkoutGrid exercises={visibleExercises} onOpen={(exerciseIndex) => {
+          setIndex(exerciseIndex);
+          setExerciseOpen(true);
+        }} />
       ) : ex ? (
         <>
           <ExerciseCard
@@ -1071,7 +1096,7 @@ export function Workout({ done }: { done: () => void }) {
         danger
         busy={removing}
         onCancel={() => setRemoveTarget(undefined)}
-        onConfirm={() => void removeExercise()}
+        onConfirm={() => removeTarget && void removeExercise(removeTarget)}
       />
       <ConfirmDialog
         open={finishConfirmOpen}
@@ -1230,6 +1255,50 @@ function ZoomableImage({
     </>
   );
 }
+function WorkoutGrid({ exercises, onOpen, onRemove, busy }: {
+  exercises: WorkoutExercise[];
+} & (
+  | { onOpen: (index: number) => void; onRemove?: never; busy?: never }
+  | { onOpen?: never; onRemove: (exercise: WorkoutExercise) => void; busy: boolean }
+)) {
+  return (
+    <div className="workout-machine-grid" aria-label={tr("exercises")}>
+      {exercises.map((exercise, index) => {
+        const name = exercise.customName || localizedName(exercise.exercise);
+        const completed = exercise.sets.length >= exercise.plannedSets;
+        const count = `${exercise.sets.length} / ${exercise.plannedSets} ${tr("sets")}`;
+        const content = (
+          <>
+            <img src={exercise.exercise.images[0]?.path || "/icon.svg"} alt="" loading="lazy" />
+            <MachineProgress ex={exercise} />
+            <span className="workout-machine-name">{name}</span>
+            <small>
+              {completed && <Check size={14} aria-hidden="true" />}
+              {count}
+            </small>
+          </>
+        );
+        return onOpen ? (
+          <button type="button" className="workout-machine-tile" key={exercise.id}
+            aria-label={`${name} — ${count}`} onClick={() => onOpen(index)}>
+            {content}
+          </button>
+        ) : (
+          <div className="workout-machine-tile" key={exercise.id}>
+            {content}
+            {exercise.sets.length === 0 && (
+              <button type="button" className="workout-remove" disabled={busy}
+                aria-label={`${tr("removeExercise")}: ${name}`} onClick={() => onRemove(exercise)}>
+                <Minus size={20} strokeWidth={3} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function MachineProgress({ ex }: { ex: WorkoutExercise }) {
   const total = Math.max(1, ex.plannedSets);
   const completed = Math.min(total, Math.max(0, ex.sets.length));
@@ -2330,7 +2399,7 @@ function Admin({ logout }: { logout: () => void }) {
               if (!activeWorkout || addingExercise) return;
               setAddingExercise(e.id); setCatalogActionError("");
               try {
-                setActiveWorkout(await api(`/workouts/${activeWorkout.id}/exercises`, { method: "POST", body: JSON.stringify({ exerciseId: e.id }) }));
+                setActiveWorkout(await addWorkoutExercise(activeWorkout.id, e.id));
               } catch { setCatalogActionError(tr("addExerciseError")); }
               finally { setAddingExercise(null); }
             }}

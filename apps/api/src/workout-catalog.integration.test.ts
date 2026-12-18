@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 
@@ -72,7 +72,23 @@ describe.skipIf(!process.env.DATABASE_URL)("opt-in workout catalogue", () => {
     expect((await remove(active.id, target.id, otherToken)).status).toBe(404);
     expect((await remove(sessionId, target.id)).status).toBe(404);
     expect((await remove(active.id, "missing")).status).toBe(200);
-    await call(`/api/workouts/${active.id}/sets`).send({ workoutExerciseId: target.id, setNumber: 1, weight: 30, reps: 8, clientMutationId: crypto.randomUUID() });
+    // Hold the foreign-key lock until the grid removal is waiting on this insert.
+    let pendingRemoval!: Promise<request.Response>;
+    await api.prisma.$transaction(async (tx) => {
+      await tx.workoutSet.create({ data: {
+        workoutExerciseId: target.id, setNumber: 1, weight: 30, reps: 8, clientMutationId: crypto.randomUUID(),
+      } });
+      pendingRemoval = remove(active.id, target.id).query({ onlyIfEmpty: true }).then((response) => response);
+      await vi.waitFor(async () => {
+        const waiting = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_locks
+          WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        expect(waiting.length).toBeGreaterThan(0);
+      }, { timeout: 2000 });
+    });
+    const guarded = await pendingRemoval;
+    expect(guarded.status).toBe(200);
+    expect(guarded.body.exercises[0].sets).toHaveLength(1);
     const removed = await remove(active.id, target.id);
     expect(removed.status).toBe(200);
     expect(removed.body.exercises).toEqual([]);

@@ -857,8 +857,22 @@ app.delete(
         WHERE id = ${sessionId} AND "userId" = ${uid} AND status = 'active'
         FOR UPDATE`;
       if (!owned.length) throw Object.assign(new Error("Active workout not found"), { status: 404 });
+      const onlyIfEmpty = req.query.onlyIfEmpty === "true";
+      if (onlyIfEmpty) {
+        // A set insert takes a foreign-key lock on this row. Wait for it first
+        // so the separate DELETE sees its commit in a fresh READ COMMITTED snapshot.
+        await tx.$queryRaw`
+          SELECT id FROM "WorkoutExercise"
+          WHERE id = ${exerciseId} AND "sessionId" = ${sessionId}
+          FOR UPDATE`;
+      }
       // A retry after a lost response must return the current owned session.
-      await tx.workoutExercise.deleteMany({ where: { id: exerciseId, sessionId } });
+      await tx.workoutExercise.deleteMany({
+        where: {
+          id: exerciseId, sessionId,
+          ...(onlyIfEmpty && { sets: { none: {} } }),
+        },
+      });
       return tx.workoutSession.findUniqueOrThrow({ where: { id: sessionId }, include: sessionInclude });
     });
     res.json(serializeSession(session));
