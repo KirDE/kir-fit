@@ -946,9 +946,9 @@ export function Workout({ done }: { done: () => void }) {
         <Plus /> {tr("addWorkoutExercise")}
       </button>
       {picking && <ExercisePicker
-        session={s}
+        includedIds={s.exercises.map((item) => item.exercise.id)}
         onClose={() => setPicking(false)}
-        onAdd={async (id) => {
+        onAdd={async ({ id }) => {
           await Promise.all(pendingSetSaves.current);
           setS(await addWorkoutExercise(s.id, id));
           setPicking(false);
