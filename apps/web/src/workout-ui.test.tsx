@@ -126,11 +126,105 @@ describe("active workout menu", () => {
     expect(within(screen.getByLabelText("Exercises")).getAllByRole("button")).toHaveLength(tiles.length);
   });
 
-  it("keeps catalogue controls out of the workout screen", async () => {
+  it("keeps catalogue controls out of the normal overview", async () => {
     render(<Workout done={vi.fn()} />);
     const grid = await screen.findByLabelText("Exercises");
     expect(within(grid).getAllByRole("button")).toHaveLength(8);
     expect(screen.queryByRole("button", { name: /Add exercise/ })).toBeNull();
+  });
+
+  function editOverview() {
+    const menu = screen.getByLabelText("Workout menu").closest("details")!;
+    fireEvent.click(within(menu).getByLabelText("Workout menu"));
+    fireEvent.click(within(menu).getByRole("button", { name: "Edit" }));
+  }
+
+  it("only offers Edit in the overview menu and only removes unstarted exercises", async () => {
+    const active: any = await guestApi("/workouts/start", { method: "POST" });
+    for (const [index, count] of [3, 1].entries()) {
+      for (let setNumber = 1; setNumber <= count; setNumber++) {
+        await guestApi(`/workouts/${active.id}/sets`, {
+          method: "POST", body: JSON.stringify({ workoutExerciseId: active.exercises[index].id, setNumber, weight: 20, reps: 8 }),
+        });
+      }
+    }
+    render(<Workout done={vi.fn()} />);
+    const grid = await screen.findByLabelText("Exercises");
+    expect(within(grid).getAllByRole("button")).toHaveLength(7);
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+    fireEvent.click(within(grid).getAllByRole("button")[0]);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Exercises" }));
+
+    editOverview();
+    expect(screen.getByText("This workout only")).toBeTruthy();
+    expect(screen.getByText("Seated Leg Press")).toBeTruthy();
+    expect(screen.getByText("Chest Press")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Remove machine: (Seated Leg Press|Chest Press)/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Remove machine:/ })).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Remove machine: Lat Pulldown" }));
+    await waitFor(() => expect(screen.queryByText("Lat Pulldown")).toBeNull());
+    expect(screen.getByText("This workout only")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("1 / 7 completed")).toBeTruthy();
+    expect(screen.queryByText("Seated Leg Press")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add exercise" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remove machine/ })).toBeNull();
+    expect((await guestApi("/workouts/active") as any).exercises.slice(0, 2).map((e: any) => e.sets.length)).toEqual([3, 1]);
+  });
+
+  it("keeps an exercise if a set arrives after opening the editor", async () => {
+    render(<Workout done={vi.fn()} />);
+    await screen.findByLabelText("Exercises");
+    editOverview();
+    const active: any = await guestApi("/workouts/active");
+    await guestApi(`/workouts/${active.id}/sets`, {
+      method: "POST", body: JSON.stringify({ workoutExerciseId: active.exercises[0].id, setNumber: 1, weight: 20, reps: 8 }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove machine: Seated Leg Press" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/recorded sets/);
+    expect(screen.queryByRole("button", { name: "Remove machine: Seated Leg Press" })).toBeNull();
+    expect((await guestApi("/workouts/active") as any).exercises[0].sets).toHaveLength(1);
+  });
+
+  it("searches available photos by the displayed name and appends only to the current workout", async () => {
+    // jsdom does not implement native modal dialog methods.
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+    localStorage.setItem("kirfit_exercise_name_language", "ru");
+    render(<Workout done={vi.fn()} />);
+    await screen.findByLabelText("Exercises");
+    const active: any = await guestApi("/workouts/active");
+    const plan = await guestApi("/settings/program");
+    editOverview();
+    fireEvent.click(screen.getByRole("button", { name: "Remove machine: Жим ногами сидя" }));
+    await waitFor(() => expect(screen.queryByText("Жим ногами сидя")).toBeNull());
+    const add = screen.getByRole("button", { name: "Add exercise" });
+    fireEvent.click(add);
+    const picker = within(screen.getByRole("dialog", { name: "Add exercise" }));
+    await picker.findByRole("button", { name: "Жим ногами сидя" });
+    expect(picker.queryByText("Жим от груди")).toBeNull();
+    const search = picker.getByRole("searchbox", { name: "Search by name" });
+    fireEvent.change(search, { target: { value: "unknown" } });
+    expect(picker.getByText("No exercises found.")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "  рАзГибАние ног  " } });
+    const photo = picker.getByRole("button", { name: "Разгибание ног" }).querySelector("img")!;
+    expect(photo.getAttribute("src")).toContain("leg-extension.webp");
+    fireEvent.click(photo);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Remove machine: Разгибание ног" })).toBeTruthy();
+    fireEvent.click(add);
+    const reopened = within(screen.getByRole("dialog"));
+    await reopened.findByText("Жим ногами сидя");
+    expect(reopened.queryByText("Разгибание ног")).toBeNull();
+    fireEvent.click(reopened.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(within(screen.getByLabelText("Exercises")).getAllByRole("button").at(-1)?.textContent).toContain("Разгибание ног");
+    const ids = (s: any) => s.exercises.map((item: any) => item.exercise.id);
+    expect(ids(await guestApi("/workouts/active"))).toEqual([...ids(active).slice(1), "leg-extension"]);
+    expect(await guestApi("/settings/program")).toEqual(plan);
+    await guestApi(`/workouts/${active.id}/finish`, { method: "POST" });
+    expect(ids(await guestApi("/workouts/start", { method: "POST" }))).toEqual(ids(active));
   });
 
   it("persists machine notes when settings are reopened and in the next workout", async () => {

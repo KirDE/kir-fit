@@ -1148,3 +1148,129 @@
 @media (prefers-reduced-motion: reduce) {
   .progressbar.machine-progress i { transition: none; }
 }
+
+/* Keep both edit actions in reach while the exercise list scrolls. */
+.app:has(.workout-editing) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: 0;
+}
+main:has(.workout-editing),
+.workout-editing {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+main:has(.workout-editing) { padding-block: 0; }
+.workout-edit-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 18px 0 12px 3px;
+}
+.workout-edit-top b, .exercise-picker .settings-popup-title { font-size: 1.2rem; }
+.workout-edit-top .primary {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: .9rem;
+}
+.workout-editing > .workout-machine-grid,
+.exercise-picker .workout-machine-grid {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+.workout-editing > .workout-machine-grid { margin-bottom: 12px; }
+.workout-add {
+  min-height: 56px;
+  margin-bottom: max(20px, env(safe-area-inset-bottom));
+}
+.workout-machine-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.workout-machine-tile > small:has(svg) { color: var(--accent); }
+.workout-machine-tile > small { text-transform: lowercase; }
+div.workout-machine-tile { cursor: default; }
+.workout-remove {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: white;
+}
+.workout-remove svg, .exercise-picker-plus {
+  width: 30px;
+  height: 30px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #e93850;
+  box-shadow: 0 2px 6px #0003;
+}
+.exercise-picker {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 720px);
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 26px 26px 0 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.exercise-picker::backdrop {
+  background: #000a;
+  backdrop-filter: blur(2px);
+}
+.exercise-picker-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 87dvh;
+  padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+  gap: 14px;
+}
+.exercise-picker-sheet::before {
+  content: "";
+  align-self: center;
+  width: 42px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.exercise-picker-sheet .settings-popup-title button {
+  flex: none;
+  border-radius: 50%;
+}
+.exercise-picker-search { position: relative; }
+.exercise-picker-search svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.exercise-picker-search input { min-height: 44px; padding-left: 40px; }
+.exercise-picker-search input::placeholder { color: var(--muted); }
+.exercise-picker .workout-machine-name { margin: 10px 10px 2px; }
+.exercise-picker-plus {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 5px;
+  border: 1px solid var(--accent-border);
+  color: var(--accentText);
+  background: var(--accent);
+}
