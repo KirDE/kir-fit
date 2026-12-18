@@ -1,17 +1,19 @@
-import React, { useEffect, useState } from "react";
-import { ArrowUp, ArrowDown, Plus, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowUp, ArrowDown, Minus, Plus, X } from "lucide-react";
+import { ExercisePicker } from "./ExercisePicker";
 import { api } from "./api";
 import { exerciseName, tr } from "./i18n";
 import type { Exercise } from "./types";
 
 type PlanEntry = { exerciseId: string; sets: number; minReps: number; maxReps: number; restSeconds: number; increment: number; measurementUnit: "kg" | "units" };
 type Plan = { id: string; name: string; exercises: PlanEntry[] };
+type Draft = Omit<Plan, "id"> & { id?: string };
 type Assignment = { weekday: number; templateId: string };
 type Program = { templates: Plan[]; assignments: Assignment[]; preferredWeekdays: number[] };
 export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; weekdays: { value: number; name: string }[] }) {
   const [program, setProgram] = useState<Program>();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [draft, setDraft] = useState<Omit<Plan, "id"> & { id?: string }>();
+  const [draft, setDraft] = useState<Draft>();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [scheduleSaved, setScheduleSaved] = useState(false);
   const load = () => {
@@ -20,17 +22,6 @@ export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; w
       .catch(() => setError(tr("workoutSettingsError")));
   };
   useEffect(load, []);
-  const entryName = (id: string) => {
-    const entry = exercises.find((item) => item.id === id);
-    return entry ? exerciseName(entry) : id;
-  };
-  const changeEntry = (index: number, patch: Partial<PlanEntry>) => setDraft((current) => current && ({ ...current, exercises: current.exercises.map((entry, i) => i === index ? { ...entry, ...patch } : entry) }));
-  const move = (index: number, change: number) => setDraft((current) => {
-    if (!current) return current;
-    const entries = [...current.exercises];
-    [entries[index], entries[index + change]] = [entries[index + change], entries[index]];
-    return { ...current, exercises: entries };
-  });
   return <>
     <section className="card workout-plans" aria-label={tr("workoutPlans")}>
       <p className="eyebrow">{tr("workoutPlans")}</p>
@@ -39,45 +30,14 @@ export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; w
       {!program && <button type="button" onClick={load}>{tr("retry")}</button>}
       {program?.templates.map((plan) => <div className="workout-plan-summary" key={plan.id}>
         <div><b>{plan.name}</b><small>{plan.exercises.length} {tr("exercises")}</small></div>
-        <button type="button" disabled={busy} aria-label={`${tr("editWorkout")}: ${plan.name}`} onClick={() => { setError(""); setDraft(structuredClone(plan)); }}>{tr("editWorkout")}</button>
+        <button type="button" disabled={busy} aria-label={`${tr("editWorkout")}: ${plan.name}`} onClick={() => { setError(""); setDraft(plan); }}>{tr("editWorkout")}</button>
       </div>)}
-      {!draft && program && <button type="button" className="primary" onClick={() => { setError(""); setDraft({ name: "", exercises: [] }); }}><Plus size={18} /> {tr("createWorkout")}</button>}
-      {draft && <form className="workout-plan-editor" onSubmit={async (event) => {
-        event.preventDefault(); if (busy) return;
-        setBusy(true); setError("");
-        try {
-          const data = await api(draft.id ? `/settings/workouts/${draft.id}` : "/settings/workouts", {
-            method: draft.id ? "PATCH" : "POST", body: JSON.stringify({ name: draft.name, exercises: draft.exercises.map(({ exerciseId, sets, minReps, maxReps, restSeconds, increment, measurementUnit }) => ({ exerciseId, sets, minReps, maxReps, restSeconds, increment, measurementUnit })) }),
-          });
-          setProgram(data); setDraft(undefined);
-        } catch { setError(tr("workoutSettingsError")); }
-        finally { setBusy(false); }
-      }}>
-        <label>{tr("workoutName")}<input required maxLength={80} value={draft.name} disabled={busy} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-        <label>{tr("addExercise")}<select aria-label={tr("addExercise")} value="" disabled={busy} onChange={(event) => {
-          const entry = exercises.find((item) => item.id === event.target.value) as (Exercise & { defaultSets?: number; minReps?: number; maxReps?: number; defaultRestSeconds?: number }) | undefined;
-          if (!entry) return;
-          setDraft({ ...draft, exercises: [...draft.exercises, { exerciseId: entry.id, sets: entry.defaultSets ?? 2, minReps: entry.minReps ?? 8, maxReps: entry.maxReps ?? 12, restSeconds: entry.defaultRestSeconds ?? 90, increment: entry.defaultIncrement, measurementUnit: "kg" }] });
-        }}>
-          <option value="">{tr("chooseExercise")}</option>
-          {exercises.filter((entry) => !draft.exercises.some((item) => item.exerciseId === entry.id)).map((entry) => <option key={entry.id} value={entry.id}>{exerciseName(entry)}</option>)}
-        </select></label>
-        {draft.exercises.map((entry, index) => <fieldset key={entry.exerciseId} disabled={busy} className="plan-exercise">
-          <legend>{index + 1}. {entryName(entry.exerciseId)}</legend>
-          <div className="plan-exercise-actions">
-            <button type="button" disabled={index === 0} aria-label={`${tr("moveUp")}: ${entryName(entry.exerciseId)}`} onClick={() => move(index, -1)}><ArrowUp size={18} /></button>
-            <button type="button" disabled={index === draft.exercises.length - 1} aria-label={`${tr("moveDown")}: ${entryName(entry.exerciseId)}`} onClick={() => move(index, 1)}><ArrowDown size={18} /></button>
-            <button type="button" aria-label={`${tr("removeExercise")}: ${entryName(entry.exerciseId)}`} onClick={() => setDraft({ ...draft, exercises: draft.exercises.filter((_, i) => i !== index) })}><Trash2 size={18} /></button>
-          </div>
-          <div className="plan-exercise-inputs">
-            {([["sets", tr("sets"), 1, 20, 1], ["minReps", tr("minReps"), 1, 100, 1], ["maxReps", tr("maxReps"), 1, 100, 1], ["restSeconds", tr("restTime"), 30, 600, 1], ["increment", tr("weightStep"), .001, 100, "any"]] as const).map(([key, label, min, max, step]) => <label key={key}>{label}<input type="number" required min={min} max={max} step={step} value={entry[key]} onChange={(event) => changeEntry(index, { [key]: Number(event.target.value) })} /></label>)}
-            <label>{tr("loadUnit")}<select value={entry.measurementUnit} onChange={(event) => changeEntry(index, { measurementUnit: event.target.value as "kg" | "units" })}><option value="kg">{tr("kg")}</option><option value="units">{tr("units")}</option></select></label>
-          </div>
-        </fieldset>)}
-        {!draft.exercises.length && <p>{tr("chooseAtLeastOneExercise")}</p>}
-        <div className="confirm-actions"><button type="button" disabled={busy} onClick={() => setDraft(undefined)}>{tr("cancel")}</button><button className="primary" disabled={busy || !draft.name.trim() || !draft.exercises.length || draft.exercises.some((entry) => entry.minReps > entry.maxReps)}>{tr("saveWorkout")}</button></div>
-      </form>}
+      {program && <button type="button" className="primary" disabled={busy} onClick={() => { setError(""); setDraft({ name: "", exercises: [] }); }}><Plus size={18} /> {tr("createWorkout")}</button>}
     </section>
+    {draft && <PlanEditor initial={draft} exercises={exercises}
+      onCancel={() => setDraft(undefined)}
+      onSave={(data) => { setProgram(data); setDraft(undefined); }}
+    />}
     <section className="card workout-schedule" aria-label={tr("trainingDays")}>
       <p className="eyebrow">{tr("trainingDays")}</p>
       {program && weekdays.map((day) => <label className="workout-day-row" key={day.value}>
@@ -95,4 +55,172 @@ export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; w
       }}>{scheduleSaved ? tr("saved") : tr("saveTrainingDays")}</button>}
     </section>
   </>;
+}
+
+const fields = [
+  ["sets", "sets", 1, 20, 1],
+  ["minReps", "minReps", 1, 100, 1],
+  ["maxReps", "maxReps", 1, 100, 1],
+  ["restSeconds", "restTime", 30, 600, 1],
+  ["increment", "weightStep", .001, 100, "any"],
+] as const;
+
+// Collapsed entries have no mounted inputs for the browser to validate.
+function validEntry(entry: PlanEntry) {
+  return entry.minReps <= entry.maxReps && fields.every(([key, , min, max, step]) =>
+    entry[key] >= min && entry[key] <= max && (step === "any" || Number.isInteger(entry[key])));
+}
+
+function PlanEditor({ initial, exercises, onCancel, onSave }: {
+  initial: Draft;
+  exercises: Exercise[];
+  onCancel: () => void;
+  onSave: (program: Program) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const settings = useRef<HTMLFieldSetElement>(null);
+  const [name, setName] = useState(initial.name);
+  const [entries, setEntries] = useState(initial.exercises);
+  const [expandedId, setExpandedId] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const catalog = new Map(exercises.map((item) => [item.id, item]));
+  const entryName = (id: string) => {
+    const exercise = catalog.get(id);
+    return exercise ? exerciseName(exercise) : id;
+  };
+  const index = entries.findIndex((entry) => entry.exerciseId === expandedId);
+  const selected = entries[index];
+  const canSave = !!name.trim() && entries.length > 0 && entries.every(validEntry);
+
+  useEffect(() => {
+    const editor = dialog.current!;
+    // Editing should open on the photos without summoning the mobile keyboard.
+    editor.autofocus = !!initial.id;
+    editor.showModal();
+    return () => editor.close();
+  }, [initial.id]);
+  useEffect(() => {
+    settings.current?.scrollIntoView?.({ block: "nearest" });
+  }, [expandedId, index]);
+
+  const changeEntry = (patch: Partial<PlanEntry>) => {
+    setEntries(entries.map((entry) => entry === selected ? { ...entry, ...patch } : entry));
+  };
+  const move = (offset: number) => {
+    const next = [...entries];
+    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+    setEntries(next);
+  };
+  const add = (exercise: Exercise) => {
+    setEntries([...entries, {
+      exerciseId: exercise.id, sets: exercise.defaultSets ?? 2,
+      minReps: exercise.minReps ?? 8, maxReps: exercise.maxReps ?? 12,
+      restSeconds: exercise.defaultRestSeconds ?? 90,
+      increment: exercise.defaultIncrement, measurementUnit: "kg",
+    }]);
+    setPicking(false);
+    setExpandedId(exercise.id);
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !canSave) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api<Program>(initial.id ? `/settings/workouts/${initial.id}` : "/settings/workouts", {
+        method: initial.id ? "PATCH" : "POST",
+        body: JSON.stringify({ name, exercises: entries.map(({ exerciseId, sets, minReps, maxReps, restSeconds, increment, measurementUnit }) =>
+          ({ exerciseId, sets, minReps, maxReps, restSeconds, increment, measurementUnit })) }),
+      });
+      onSave(data);
+    } catch {
+      setError(tr("workoutSettingsError"));
+      setBusy(false);
+    }
+  };
+
+  const tiles = entries.map((entry, i) => {
+    const id = entry.exerciseId;
+    const title = entryName(id);
+    const expanded = id === expandedId;
+    const valid = validEntry(entry);
+    return <div key={`tile-${id}`} className="plan-tile">
+      <button type="button" className="workout-machine-tile" disabled={busy}
+        aria-label={`${tr("exerciseSettings")}: ${title}`} aria-expanded={expanded}
+        aria-describedby={`plan-summary-${i}`}
+        aria-controls={expanded ? "plan-exercise-settings" : undefined}
+        onClick={() => setExpandedId(expanded ? undefined : id)}>
+        <img src={catalog.get(id)?.images[0]?.path || "/icon.svg"} alt="" loading="lazy" />
+        <span className="workout-machine-name">{i + 1}. {title}</span>
+        <small id={`plan-summary-${i}`} className={valid ? undefined : "error"}>
+          {valid ? `${entry.sets} × ${entry.minReps}–${entry.maxReps} · ${entry.restSeconds} ${tr("secondsShort")}` : tr("invalidExerciseSettings")}
+        </small>
+      </button>
+      <button type="button" className="workout-remove" disabled={busy}
+        aria-label={`${tr("removeExercise")}: ${title}`} onClick={() => {
+          setEntries(entries.filter((item) => item !== entry));
+          if (expanded) setExpandedId(undefined);
+        }}>
+        <Minus size={20} strokeWidth={3} />
+      </button>
+    </div>;
+  });
+
+  if (selected) {
+    const title = entryName(selected.exerciseId);
+    // Keep keyboard navigation in visual order, just after the selected row.
+    const rowEnd = 2 * (Math.floor(index / 2) + 1);
+    tiles.splice(rowEnd, 0,
+      <fieldset key="settings" className="plan-exercise" id="plan-exercise-settings" ref={settings}
+        disabled={busy}>
+        <legend>{index + 1}. {title}</legend>
+        <div className="plan-exercise-actions">
+          <button type="button" disabled={index === 0} aria-label={`${tr("moveUp")}: ${title}`} onClick={() => move(-1)}><ArrowUp size={18} /></button>
+          <button type="button" disabled={index === entries.length - 1} aria-label={`${tr("moveDown")}: ${title}`} onClick={() => move(1)}><ArrowDown size={18} /></button>
+          <button type="button" aria-label={tr("close")} onClick={() => setExpandedId(undefined)}><X size={18} /></button>
+        </div>
+        <div className="plan-exercise-inputs">
+          {fields.map(([key, label, min, max, step]) => <label key={key}>
+            {tr(label)}{key === "restSeconds" && ` (${tr("secondsShort")})`}
+            <input type="number" required min={key === "maxReps" ? selected.minReps || min : min} max={max} step={step}
+              value={Number.isNaN(selected[key]) ? "" : selected[key]}
+              onChange={(event) => changeEntry({ [key]: event.target.valueAsNumber })} />
+          </label>)}
+          <label>{tr("loadUnit")}
+            <select value={selected.measurementUnit} onChange={(event) => changeEntry({ measurementUnit: event.target.value as PlanEntry["measurementUnit"] })}>
+              <option value="kg">{tr("kg")}</option><option value="units">{tr("units")}</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+    );
+  }
+
+  return <dialog className="workout-plan-editor" ref={dialog} aria-label={initial.id ? tr("editWorkout") : tr("createWorkout")}
+    onCancel={(event) => { event.preventDefault(); if (!busy && !picking) onCancel(); }}>
+    <form onSubmit={save}>
+      <label>{tr("workoutName")}
+        <input required maxLength={80} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <div className="plan-content">
+        <p>{tr("planChangesFutureOnly")}</p>
+        {!entries.length && <p>{tr("chooseAtLeastOneExercise")}</p>}
+        <div className="workout-machine-grid" aria-label={tr("exercises")}>
+          {tiles}
+        </div>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="button" className="primary workout-add" disabled={busy || entries.length >= 50} onClick={() => setPicking(true)}>
+        <Plus /> {tr("addWorkoutExercise")}
+      </button>
+      <div className="confirm-actions">
+        <button type="button" disabled={busy} onClick={onCancel}>{tr("cancel")}</button>
+        <button type="submit" className="primary" disabled={busy || !canSave}>{tr("saveWorkout")}</button>
+      </div>
+    </form>
+    {picking && <ExercisePicker exercises={exercises} includedIds={entries.map((entry) => entry.exerciseId)}
+      onClose={() => setPicking(false)} onAdd={add} />}
+  </dialog>;
 }

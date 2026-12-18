@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WorkoutPlans } from "./WorkoutPlans";
+import { guestApi } from "./guest";
+
+const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const openPicker = () => {
+  fireEvent.click(button("Add exercise"));
+  return within(screen.getByRole("dialog", { name: "Add exercise" }));
+};
+
+describe("workout plan editor", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    localStorage.setItem("kirfit_guest", "1");
+    localStorage.setItem("kirfit_language", "en");
+    // jsdom has no native modal dialog implementation.
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+    render(<WorkoutPlans exercises={await guestApi("/exercises")} weekdays={[{ value: 0, name: "Sunday" }]} />);
+    await screen.findByRole("button", { name: "Edit: Default" });
+  });
+
+  afterEach(cleanup);
+
+  it("keeps settings with the selected photo across moves and saves only the future plan", async () => {
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    const before = await guestApi("/settings/program");
+    fireEvent.click(button("Edit: Default"));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    const chest = button("Exercise settings: Chest Press");
+    const photo = chest.querySelector("img")!;
+    expect(photo.getAttribute("src")).toContain("chest-press.webp");
+    fireEvent.click(photo);
+    expect(chest.getAttribute("aria-expanded")).toBe("true");
+    const grid = screen.getByLabelText("Exercises");
+    expect(grid.children[2]).toBe(screen.getByRole("group"));
+    change("SETS", "4");
+    change("Minimum reps", "6");
+    change("Maximum reps", "9");
+    change("Rest time (sec)", "135");
+    change("Weight step", "1.25");
+    change("Load unit", "units");
+    fireEvent.click(button("Move down: Chest Press"));
+    expect(grid.children[4]).toBe(screen.getByRole("group", { name: "3. Chest Press" }));
+    fireEvent.click(button("Remove machine: Seated Leg Press"));
+    expect(screen.getByRole("group", { name: "2. Chest Press" })).toBeTruthy();
+    fireEvent.click(button("Exercise settings: Lat Pulldown"));
+    expect(chest.getAttribute("aria-expanded")).toBe("false");
+    expect(button("Move up: Lat Pulldown").disabled).toBe(true);
+    fireEvent.click(photo);
+    expect(screen.getByDisplayValue("135")).toBeTruthy();
+    fireEvent.click(photo);
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(await guestApi("/settings/program")).toEqual(before);
+    fireEvent.click(button("Save workout"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const saved = await guestApi("/settings/program");
+    expect(saved.assignments).toEqual(before.assignments);
+    expect(saved.templates[0].exercises).toHaveLength(7);
+    expect(saved.templates[0].exercises[0].exerciseId).toBe("lat-pulldown");
+    expect(saved.templates[0].exercises[1]).toMatchObject({
+      exerciseId: "chest-press", sets: 4, minReps: 6, maxReps: 9, restSeconds: 135, increment: 1.25, measurementUnit: "units",
+    });
+    expect(await guestApi("/workouts/active")).toEqual(active);
+  });
+
+  it("searches localized photos, excludes selected exercises and discards a cancelled draft", async () => {
+    localStorage.setItem("kirfit_exercise_name_language", "ru");
+    const before = await guestApi("/settings/program");
+    fireEvent.click(button("Edit: Default"));
+    change("Workout name", "Temporary");
+    fireEvent.click(button("Remove machine: Жим от груди"));
+    expect(screen.queryByRole("group")).toBeNull();
+    const picker = openPicker();
+    expect(picker.queryByText("Жим ногами сидя")).toBeNull();
+    expect(picker.getByText("Жим от груди")).toBeTruthy();
+    fireEvent.change(picker.getByRole("searchbox"), { target: { value: "  рАзГибАние ног " } });
+    expect(picker.queryByText("Жим от груди")).toBeNull();
+    fireEvent.click(picker.getByRole("button", { name: "Разгибание ног" }).querySelector("img")!);
+    expect(button("Move down: Разгибание ног").disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum reps").value).toBe("15");
+    change("SETS", "7");
+    const reopened = openPicker();
+    expect(reopened.queryByText("Разгибание ног")).toBeNull();
+    fireEvent(screen.getByRole("dialog", { name: "Add exercise" }), new Event("cancel", { cancelable: true }));
+    expect(screen.getByDisplayValue("Temporary")).toBeTruthy();
+    fireEvent.click(button("Cancel"));
+    expect(await guestApi("/settings/program")).toEqual(before);
+    expect(await guestApi("/workouts/active")).toBeNull();
+    fireEvent.click(button("Edit: Default"));
+    expect(button("Exercise settings: Жим от груди")).toBeTruthy();
+    expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("blocks invalid collapsed settings and retains a new draft after a failed save", async () => {
+    fireEvent.click(button("Create workout"));
+    change("Workout name", "Default");
+    const save = button("Save workout");
+    expect(save.disabled).toBe(true);
+    fireEvent.click(openPicker().getByRole("button", { name: "Leg Extension" }));
+    change("Minimum reps", "16");
+    expect(save.disabled).toBe(true);
+    change("Minimum reps", "8");
+    change("Rest time (sec)", "29");
+    fireEvent.click(button("Close"));
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText("Check exercise settings")).toBeTruthy();
+    fireEvent.click(button("Exercise settings: Leg Extension"));
+    change("Rest time (sec)", "90");
+    fireEvent.click(save);
+    await screen.findByRole("alert");
+    change("Workout name", "Legs");
+    fireEvent.click(save);
+    await screen.findByRole("button", { name: "Edit: Legs" });
+    const program = await guestApi("/settings/program");
+    expect(program.templates[1].exercises).toMatchObject([{
+      exerciseId: "leg-extension", sets: 2, minReps: 8, maxReps: 15, restSeconds: 90, increment: 2.5, measurementUnit: "kg",
+    }]);
+  });
+});
