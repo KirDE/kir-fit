@@ -1,4 +1,6 @@
 import catalog from "../../api/prisma/exercise-catalog.json";
+import { catalogImage } from "../../api/prisma/catalog";
+import { analogueIds } from "../../api/src/analogues";
 const STORAGE = "kirfit_guest_data_v1";
 const copy = (x: any) => structuredClone(x);
 const exercises = [
@@ -142,11 +144,11 @@ const exercises = [
   maxReps: x[7],
   defaultRestSeconds: x[8],
   defaultIncrement: x[9],
-  images: [{ path: `/exercise-images/${x[0]}.webp` }],
+  images: [catalogImage(x[0], x[1])],
   machines: [],
 }));
 exercises.push(...catalog.optionalExercises.map((entry) => ({
-  ...entry, images: [{ path: `/exercise-images/${entry.id}.webp` }], machines: [],
+  ...entry, images: [catalogImage(entry.id, entry.nameEn)], machines: [],
 })));
 
 type GuestPlan = { id: string; name: string; exercises: any[]; orderChangedAt?: string };
@@ -350,22 +352,29 @@ export async function guestApi(path: string, init: RequestInit = {}) {
   if (addMatch && method === "POST") {
     const active = state.sessions.find((item) => item.id === addMatch[1] && item.status === "active");
     if (!active) throw new Error("Active workout not found");
-    const entry = exercises.find((item) => item.id === body(init).exerciseId);
+    const { exerciseId, replaceId } = body(init);
+    const entry = exercises.find((item) => item.id === exerciseId);
     if (!entry) throw new Error("Exercise not found");
-    if (!active.exercises.some((item: any) => item.exercise.id === entry.id)) {
+    const source = active.exercises.find((item: any) => item.id === replaceId);
+    const included = active.exercises.some((item: any) => item.exercise.id === entry.id);
+    if (replaceId !== undefined && (!source || source.sets.length || included ||
+        !analogueIds(source.exercise.id).includes(entry.id))) throw new Error("Cannot replace machine");
+    if (!included) {
       const settings = state.exerciseSettings[entry.id];
-      active.exercises.push({
+      const added = {
         id: crypto.randomUUID(), exercise: copy(entry),
-        sortOrder: Math.max(0, ...active.exercises.map((item: any) => item.sortOrder || 0)) + 1,
-        plannedSets: settings?.plannedSets ?? entry.defaultSets,
-        minReps: entry.minReps, maxReps: entry.maxReps,
-        restSeconds: settings?.restSeconds ?? entry.defaultRestSeconds,
+        sortOrder: source?.sortOrder ?? Math.max(0, ...active.exercises.map((item: any) => item.sortOrder || 0)) + 1,
+        plannedSets: source?.plannedSets ?? settings?.plannedSets ?? entry.defaultSets,
+        minReps: source?.minReps ?? entry.minReps, maxReps: source?.maxReps ?? entry.maxReps,
+        restSeconds: source?.restSeconds ?? settings?.restSeconds ?? entry.defaultRestSeconds,
         increment: settings?.increment ?? entry.defaultIncrement,
         measurementUnit: settings?.measurementUnit || "kg",
         customName: settings?.customName || null, notes: settings?.notes || null,
         lastWeight: settings?.lastWeight ?? null, lastReps: settings?.lastReps ?? null,
         lastRir: settings?.lastRir ?? null, sets: [],
-      });
+      };
+      if (source) active.exercises[active.exercises.indexOf(source)] = added;
+      else active.exercises.push(added);
       save(state);
     }
     return session(active);
@@ -515,6 +524,7 @@ export async function guestApi(path: string, init: RequestInit = {}) {
             ? [
                 {
                   date: s.finishedAt,
+                  measurementUnit: we.measurementUnit || "kg",
                   weight: Math.max(...we.sets.map((x: any) => x.weight)),
                   volume: we.sets.reduce(
                     (n: number, x: any) => n + x.weight * x.reps,

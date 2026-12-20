@@ -7,7 +7,13 @@ describe.skipIf(!process.env.DATABASE_URL)("opt-in workout catalogue", () => {
   const secret = "catalog-integration-test-secret-32-characters";
   let api: typeof import("./server.js");
   let uid: string, token: string, otherToken: string, templateId: string, sessionId: string;
+  const createdModels: string[] = [];
   const baseId = `${suffix}-base`, extraId = `${suffix}-extra`, archivedId = `${suffix}-archived`;
+  const testModel = (id: string) => ({
+    id, nameEn: id, nameDe: id, description: "Test equipment", instructions: "Controlled motion",
+    targetMuscles: [], equipmentType: "machine", exerciseType: "isolation", defaultSets: 2,
+    minReps: 8, maxReps: 12, defaultRestSeconds: 90, defaultIncrement: 2.5, archived: id === archivedId,
+  });
   const call = (path: string, auth = token) => request(api.app).post(path).set("Authorization", `Bearer ${auth}`);
   beforeAll(async () => {
     process.env.NODE_ENV = "test"; process.env.JWT_SECRET = secret;
@@ -16,11 +22,7 @@ describe.skipIf(!process.env.DATABASE_URL)("opt-in workout catalogue", () => {
     api = await import("./server.js");
     const user = await api.prisma.user.create({ data: { username: suffix, displayName: "Catalogue test" } });
     uid = user.id; token = jwt.sign({ sub: uid }, secret); otherToken = jwt.sign({ sub: `other-${suffix}` }, secret);
-    for (const id of [baseId, extraId, archivedId]) await api.prisma.exercise.create({ data: {
-      id, nameEn: id, nameDe: id, description: "Test equipment", instructions: "Controlled motion",
-      targetMuscles: [], equipmentType: "machine", exerciseType: "isolation", defaultSets: 2,
-      minReps: 8, maxReps: 12, defaultRestSeconds: 90, defaultIncrement: 2.5, archived: id === archivedId,
-    } });
+    await api.prisma.exercise.createMany({ data: [baseId, extraId, archivedId].map(testModel) });
     const program = await api.prisma.workoutProgram.create({ data: { userId: uid, name: suffix, preferredWeekdays: [1] } });
     const template = await api.prisma.workoutTemplate.create({ data: { programId: program.id, name: suffix,
       exercises: { create: { exerciseId: baseId, sortOrder: 1, sets: 2, minReps: 8, maxReps: 12, restSeconds: 90, increment: 2.5 } },
@@ -36,7 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL)("opt-in workout catalogue", () => {
     await api.prisma.workoutTemplateExercise.deleteMany({ where: { template: { program: { userId: uid } } } });
     await api.prisma.workoutTemplate.deleteMany({ where: { program: { userId: uid } } });
     await api.prisma.workoutProgram.deleteMany({ where: { userId: uid } });
-    await api.prisma.exercise.deleteMany({ where: { id: { in: [baseId, extraId, archivedId] } } });
+    await api.prisma.exercise.deleteMany({ where: { id: { in: [baseId, extraId, archivedId, ...createdModels] } } });
     await api.prisma.user.delete({ where: { id: uid } }); await api.prisma.$disconnect();
   });
   it("rejects foreign sessions, archived equipment and unknown models", async () => {
@@ -115,4 +117,63 @@ describe.skipIf(!process.env.DATABASE_URL)("opt-in workout catalogue", () => {
     expect(progress.body.history[0].weight).toBe(20);
   });
 
+  it("swaps only unstarted snapshots, retaining the target load history even under concurrent logging", async () => {
+    const life = "lateral-raise", techno = "tg900-delts-machine";
+    // CI runs migrations without a seed. Leave pre-existing catalogue rows untouched.
+    const inserted = await api.prisma.exercise.createManyAndReturn({
+      data: [life, techno].map(testModel),
+      skipDuplicates: true, select: { id: true },
+    });
+    createdModels.push(...inserted.map((item) => item.id));
+    const prescription = { sortOrder: 2, plannedSets: 5, minReps: 6, maxReps: 9, restSeconds: 135 };
+    const prior = await api.prisma.workoutSession.create({ data: {
+      userId: uid, templateId, status: "completed", finishedAt: new Date(), clientMutationId: crypto.randomUUID(),
+      exercises: { create: {
+        ...prescription, exerciseId: techno, exerciseNameSnapshot: "Delts Machine",
+        plannedSets: 2, restSeconds: 60, increment: 1, measurementUnit: "units", notes: "Pin 4",
+        sets: { create: { setNumber: 1, weight: 8, reps: 12, rir: 2, clientMutationId: crypto.randomUUID() } },
+      } },
+    }, include: { exercises: { include: { sets: true } } } });
+    const active = await call("/api/workouts/start").send({ templateId, clientMutationId: crypto.randomUUID() });
+    expect(active.status).toBe(201);
+    const sid = active.body.id;
+    const source = await api.prisma.workoutExercise.create({ data: {
+      ...prescription, sessionId: sid, exerciseId: life, exerciseNameSnapshot: "Lateral Raise",
+      increment: 2.5, measurementUnit: "kg", lastWeight: 35, customName: "Original", notes: "Seat 2",
+    } });
+    const swap = (replaceId: string, exerciseId: string, auth = token) =>
+      call(`/api/workouts/${sid}/exercises`, auth).send({ replaceId, exerciseId });
+    expect((await swap(source.id, techno, otherToken)).status).toBe(404);
+    expect((await swap(active.body.exercises[0].id, techno)).status).toBe(409);
+    const result = await swap(source.id, techno);
+    expect(result.status).toBe(200);
+    expect(result.body.exercises).toHaveLength(2);
+    const replacement = result.body.exercises[1];
+    expect(replacement.id).not.toBe(source.id);
+    expect(replacement).toMatchObject({
+      ...prescription, exerciseId: techno, increment: 1, measurementUnit: "units",
+      lastWeight: 8, lastReps: 12, lastRir: 2, customName: null, notes: "Pin 4", sets: [],
+    });
+    // The FK lock must make the swap wait until the competing set is visible.
+    let pending!: Promise<request.Response>;
+    await api.prisma.$transaction(async (tx) => {
+      await tx.workoutSet.create({ data: {
+        workoutExerciseId: replacement.id, setNumber: 1, weight: 9, reps: 8, clientMutationId: crypto.randomUUID(),
+      } });
+      pending = swap(replacement.id, life).then((response) => response);
+      await vi.waitFor(async () => {
+        const waiting = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        expect(waiting.length).toBeGreaterThan(0);
+      }, { timeout: 2000 });
+    });
+    expect((await pending).status).toBe(409);
+    expect(await api.prisma.workoutExercise.findUnique({
+      where: { id: replacement.id }, include: { sets: true },
+    })).toMatchObject({ exerciseId: techno, sets: [{ reps: 8 }] });
+    expect(await api.prisma.workoutSession.findUnique({
+      where: { id: prior.id }, include: { exercises: { include: { sets: true } } },
+    })).toEqual(prior);
+    expect(await api.prisma.workoutTemplateExercise.count({ where: { templateId } })).toBe(1);
+  });
 });

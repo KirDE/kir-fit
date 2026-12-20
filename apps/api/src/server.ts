@@ -1,4 +1,5 @@
 import express from "express";
+import { analogueIds } from "./analogues.js";
 import { starterExerciseIds } from "./catalog.js";
 import { registerWorkoutPlanRoutes, programInclude } from "./workout-plans.js";
 import cors from "cors";
@@ -803,7 +804,10 @@ app.post(
   "/api/workouts/:sessionId/exercises",
   auth,
   asyncRoute(async (req, res) => {
-    const { exerciseId } = z.object({ exerciseId: z.string().min(1).max(120) }).parse(req.body);
+    const { exerciseId, replaceId } = z.object({
+      exerciseId: z.string().min(1).max(120),
+      replaceId: z.string().min(1).max(120).optional(),
+    }).parse(req.body);
     const sessionId = String(req.params.sessionId);
     const uid = userId(req);
     const session = await prisma.$transaction(async (tx) => {
@@ -818,8 +822,25 @@ app.post(
         include: { machines: { where: { userId: uid, archived: false } } },
       });
       const existing = await tx.workoutExercise.findFirst({ where: { sessionId, exerciseId } });
+      // Lock before checking sets so a concurrent insert either wins or
+      // targets a retired row ID. Never relabel a row used by offline writes.
+      const source = replaceId ? (await tx.$queryRaw<{
+        exerciseId: string; sortOrder: number; plannedSets: number;
+        minReps: number; maxReps: number; restSeconds: number;
+      }[]>`
+        SELECT "exerciseId", "sortOrder", "plannedSets", "minReps", "maxReps", "restSeconds"
+        FROM "WorkoutExercise" WHERE id = ${replaceId} AND "sessionId" = ${sessionId}
+        FOR UPDATE`)[0] : undefined;
+      if (replaceId) {
+        if (!source || existing || !analogueIds(source.exerciseId).includes(exerciseId))
+          throw Object.assign(new Error("Cannot replace machine"), { status: 409 });
+        const removed = await tx.workoutExercise.deleteMany({
+          where: { id: replaceId, sessionId, sets: { none: {} } },
+        });
+        if (!removed.count) throw Object.assign(new Error("Machine already started"), { status: 409 });
+      }
       if (!existing) {
-        const last = await tx.workoutExercise.aggregate({ where: { sessionId }, _max: { sortOrder: true } });
+        const last = source ? null : await tx.workoutExercise.aggregate({ where: { sessionId }, _max: { sortOrder: true } });
         const previous = await tx.workoutExercise.findFirst({
           where: { exerciseId, session: { userId: uid, status: "completed" }, sets: { some: {} } },
           orderBy: { session: { finishedAt: "desc" } },
@@ -827,10 +848,10 @@ app.post(
         });
         const previousSet = previous?.sets[0];
         await tx.workoutExercise.create({ data: {
-          sessionId, exerciseId, sortOrder: (last._max.sortOrder ?? 0) + 1,
-          plannedSets: previous?.plannedSets ?? exercise.defaultSets,
-          minReps: exercise.minReps, maxReps: exercise.maxReps,
-          restSeconds: previous?.restSeconds ?? exercise.defaultRestSeconds,
+          sessionId, exerciseId, sortOrder: source?.sortOrder ?? (last?._max.sortOrder ?? 0) + 1,
+          plannedSets: source?.plannedSets ?? previous?.plannedSets ?? exercise.defaultSets,
+          minReps: source?.minReps ?? exercise.minReps, maxReps: source?.maxReps ?? exercise.maxReps,
+          restSeconds: source?.restSeconds ?? previous?.restSeconds ?? exercise.defaultRestSeconds,
           increment: previous?.increment ?? exercise.defaultIncrement,
           measurementUnit: previous?.measurementUnit ?? "kg",
           customName: previous?.customName, notes: previous?.notes,

@@ -139,6 +139,36 @@ describe("active workout menu", () => {
     fireEvent.click(within(menu).getByRole("button", { name: "Edit" }));
   }
 
+  it("uses the saved series for additions but only offers other-brand alternatives for unstarted machines", async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+    localStorage.setItem("kirfit_machine_series", "Technogym Selection 900");
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    await guestApi(`/workouts/${active.id}/sets`, {
+      method: "POST", body: JSON.stringify({ workoutExerciseId: active.exercises[0].id, setNumber: 1, weight: 45, reps: 10 }),
+    });
+    render(<Workout done={vi.fn()} />);
+    await screen.findByLabelText("Exercises");
+    editOverview();
+    expect(screen.queryByRole("button", { name: /Replace machine: Seated Leg Press/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add exercise" }));
+    const picker = within(screen.getByRole("dialog", { name: "Add exercise" }));
+    expect(picker.getByRole<HTMLSelectElement>("combobox").value).toBe("Technogym Selection 900");
+    expect((await picker.findByRole("button", { name: "Hip Thrust" })).querySelector("img")?.getAttribute("src"))
+      .toBe("/exercise-images/tg900-hip-thrust.webp");
+    fireEvent.change(picker.getByRole("combobox"), { target: { value: "Life Fitness Insignia" } });
+    fireEvent.click(picker.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: /Replace machine: Lat Pulldown/ }));
+    const swap = within(screen.getByRole("dialog", { name: "Replace machine" }));
+    fireEvent.click(await swap.findByRole("button", { name: "Lat Machine · Technogym Selection 900" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const updated = await guestApi("/workouts/active");
+    expect(updated.exercises[0].sets[0].weight).toBe(45);
+    expect(updated.exercises[2]).toMatchObject({ exercise: { id: "tg900-lat-machine" }, lastWeight: null });
+    expect(localStorage.getItem("kirfit_machine_series")).toBe("Life Fitness Insignia");
+    expect((await guestApi("/settings/program")).templates[0].exercises[2].exerciseId).toBe("lat-pulldown");
+  });
+
   it("only offers Edit in the overview menu and only removes unstarted exercises", async () => {
     const active: any = await guestApi("/workouts/start", { method: "POST" });
     for (const [index, count] of [3, 1].entries()) {
