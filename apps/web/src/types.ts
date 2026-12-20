@@ -28,6 +28,9 @@ export type NutritionEntry = Nutrients & {
   assumptions?: string[];
   uncertainty?: string | null;
   originalAnalysis?: unknown;
+  sourceAnalysisId?: string;
+  analysisRound?: number;
+  manuallyEdited?: boolean;
 };
 
 export type NutritionDay = {
@@ -59,6 +62,7 @@ export type MealAnalysis = {
 
 export type PhotoAnalysisJob = {
   analysisId: string;
+  entryId?: string;
   status: "processing" | "completed" | "manual_required";
   createdAt: string;
   occurredOn?: string;

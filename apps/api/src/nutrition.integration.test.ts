@@ -325,6 +325,91 @@ describe.skipIf(!hasDatabase)("nutrition API", () => {
     expect(afterDelete.status).toBe(404);
   });
 
+  async function automaticPhoto(key: string) {
+    const store = new PrivateFoodPhotoStore(process.env.NUTRITION_PRIVATE_DIR);
+    const image = await sharp({
+      create: { width: 80, height: 60, channels: 3, background: "orange" },
+    }).jpeg().toBuffer();
+    const occurredOn = "2026-10-25";
+    const { analysisId, createdAt } = await store.create(firstUserId, key, image, undefined, occurredOn);
+    const input = {
+      ownerId: firstUserId, analysisId, createdAt, occurredOn, timezone: "Pacific/Kiritimati",
+      analysis: mealAnalysisV1Fixtures[0],
+      metadata: { provider: "fixture", clarificationRound: 0 },
+      thumbnail: () => store.thumbnail(analysisId, firstUserId),
+    };
+    const id = await api.persistAutomaticNutritionEntry(input);
+    await store.update(analysisId, firstUserId, {
+      status: "completed", entryId: id, result: input.analysis, providerMetadata: input.metadata,
+    });
+    return { id, input, store };
+  }
+
+  it("counts the initial estimate once on the selected day and replaces it on clarification", async () => {
+    const { id, input } = await automaticPhoto("integration-photo-auto-1001");
+    const day = () => request(api.app)
+      .get(`/api/nutrition/days/${input.occurredOn}`)
+      .query({ timezone: input.timezone })
+      .set("Authorization", `Bearer ${firstToken}`);
+    expect(await api.persistAutomaticNutritionEntry(input)).toBe(id);
+    expect((await day()).body).toMatchObject({
+      totals: { calories: 450, proteinGrams: 30 },
+      entries: [{ id, photo: { analysisId: input.analysisId },
+        analysis: { clarifications: [{ required: false }] } }],
+    });
+
+    const refined = structuredClone(input.analysis);
+    refined.summary = "Salad with measured dressing";
+    refined.foods[0].calories = { estimate: 321, min: 300, max: 350 };
+    refined.clarificationQuestions = [];
+    expect(await api.persistAutomaticNutritionEntry({
+      ...input, entryId: id, analysis: refined,
+      metadata: { ...input.metadata, clarificationRound: 1 },
+    })).toBe(id);
+    expect((await day()).body).toMatchObject({
+      totals: { calories: 321, proteinGrams: 30 },
+      entries: [{ id, title: refined.summary, analysis: { clarifications: [] } }],
+    });
+    await request(api.app).delete(`/api/nutrition/entries/${id}`)
+      .set("Authorization", `Bearer ${firstToken}`).expect(204);
+  });
+
+  it.each(["PATCH", "POST"])("dismisses questions on %s and keeps one edited meal on replay", async (method) => {
+    const { id, input, store } = await automaticPhoto(`manual-edit-${method}`);
+    const body = {
+      mealType: "dinner", title: "Edited salad", consumedPercent: 100,
+      items: [{ name: "Salad", amountGrams: 300, calories: 400, proteinGrams: 25,
+        fatGrams: 16, carbsGrams: 40, fiberGrams: 7 }],
+    };
+    const edit = () => method === "POST"
+      ? request(api.app).post("/api/nutrition/entries")
+          .set("Authorization", `Bearer ${firstToken}`)
+          .send({ ...body, analysisId: input.analysisId, occurredAt: input.createdAt })
+      : request(api.app).patch(`/api/nutrition/entries/${id}`)
+          .set("Authorization", `Bearer ${firstToken}`).send(body);
+    for (const response of await Promise.all([edit(), edit()])) {
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({
+        id, title: body.title, calories: 400, analysis: { clarifications: [] },
+      });
+    }
+    expect(await api.persistAutomaticNutritionEntry(input)).toBe(id);
+    expect(await store.listByOwner(firstUserId)).toHaveLength(0);
+    await request(api.app).post(`/api/nutrition/photos/analyze/${input.analysisId}/clarify`)
+      .set("Authorization", `Bearer ${firstToken}`)
+      .set("Idempotency-Key", "after-manual-edit")
+      .send({ answers: { sauce: "oil" } }).expect(409);
+    await request(api.app).post(`/api/nutrition/photos/analyze/${input.analysisId}/clarify`)
+      .set("Authorization", `Bearer ${firstToken}`)
+      .set("Idempotency-Key", "correction-after-manual-edit")
+      .send({ answers: { additional_context: "A stale correction" } }).expect(409);
+    const day = await request(api.app).get(`/api/nutrition/days/${input.occurredOn}`)
+      .query({ timezone: input.timezone }).set("Authorization", `Bearer ${firstToken}`);
+    expect(day.body.entries).toMatchObject([{ id, title: body.title, items: [{ calories: 400 }] }]);
+    await request(api.app).delete(`/api/nutrition/entries/${id}`)
+      .set("Authorization", `Bearer ${firstToken}`).expect(204);
+  });
+
   it("deletes an owned entry and cascades child items", async () => {
     const removed = await request(api.app)
       .delete(`/api/nutrition/entries/${entryId}`)

@@ -7,6 +7,7 @@ import { localDate, moveLocalDate } from "./nutrition";
 describe("nutrition mobile workflow", () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -131,6 +132,107 @@ describe("nutrition mobile workflow", () => {
     expect(screen.getByText("Analysis in progress")).toBeTruthy();
   });
 
+  it("keeps polling through transient failures and imports the completed guest meal once", async () => {
+    const pending = {
+      analysisId: "poll-recovery",
+      status: "processing",
+      createdAt: new Date().toISOString(),
+      description: "Pending soup",
+    };
+    const completed = {
+      ...pending,
+      status: "completed",
+      result: {
+        summary: "Lentil soup",
+        foods: [{ name: "Soup", estimatedGrams: 250, calories: 180, proteinGrams: 12 }],
+      },
+    };
+    const photos = vi.fn()
+      .mockResolvedValueOnce(Response.json([pending]))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new TypeError("Network unavailable"))
+      .mockResolvedValueOnce(Response.json([completed]));
+    vi.stubGlobal("fetch", photos);
+    vi.useFakeTimers();
+    const poll = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    };
+    await act(async () => { render(<Nutrition />); });
+    await vi.waitFor(() => expect(screen.getByText("Pending soup")).toBeTruthy());
+    for (const count of [2, 3]) {
+      await poll();
+      expect(photos).toHaveBeenCalledTimes(count);
+      expect(screen.getByText("Pending soup")).toBeTruthy();
+      expect(screen.getByText("Analysis in progress")).toBeTruthy();
+    }
+    await poll();
+    await vi.waitFor(() => expect(screen.getByText("Lentil soup")).toBeTruthy());
+    expect(screen.getByText("12 / — g")).toBeTruthy();
+    expect(screen.queryByText("Pending soup")).toBeNull();
+    const saved = JSON.parse(localStorage.getItem("kirfit_guest_nutrition_v1") || "{}");
+    expect(saved.entries).toMatchObject([{ sourceAnalysisId: pending.analysisId, calories: 180 }]);
+    await poll();
+    expect(photos).toHaveBeenCalledTimes(4);
+  });
+
+  it("resumes account polling after day requests fail while the photo list succeeds", async () => {
+    localStorage.removeItem("kirfit_guest");
+    localStorage.setItem("kirfit_token", "test-token");
+    vi.useFakeTimers();
+    const date = localDate();
+    const createdAt = new Date().toISOString();
+    const pending = {
+      analysisId: "day-recovery", status: "processing", occurredOn: date, createdAt,
+      description: "Pending lunch",
+    };
+    const totals = { calories: 300, proteinGrams: 20, fatGrams: 8, carbsGrams: 37, fiberGrams: 4 };
+    const item = { name: "Chili", amountGrams: 250, ...totals };
+    const entry = {
+      id: "saved-lunch", occurredAt: createdAt, mealType: "lunch", title: "Chili",
+      consumedPercent: 100, items: [item], ...totals,
+    };
+    const completed = {
+      ...pending, status: "completed", entryId: entry.id,
+      result: { summary: entry.title, foods: [item] },
+    };
+    let photoRequests = 0;
+    let dayRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/nutrition/photos")) {
+        photoRequests++;
+        return Response.json([photoRequests < 3 ? pending : completed]);
+      }
+      if (url.includes(`/api/nutrition/days/${date}`)) {
+        dayRequests++;
+        if (dayRequests === 1)
+          return Response.json({ date, entries: [], totals: { calories: 0, proteinGrams: 0 } });
+        if (dayRequests <= 3) return Response.json({ error: "Unavailable" }, { status: 503 });
+        return Response.json({ date, entries: [entry], totals });
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    const poll = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    };
+    await act(async () => { render(<Nutrition />); });
+    expect(screen.getByText("Pending lunch")).toBeTruthy();
+    for (const attempt of [2, 3]) {
+      await poll();
+      expect(photoRequests).toBe(attempt);
+      expect(dayRequests).toBe(attempt);
+      expect(screen.getByText("Could not load nutrition data.")).toBeTruthy();
+    }
+    await poll();
+    expect(screen.queryByText("Could not load nutrition data.")).toBeNull();
+    expect(screen.getAllByText("Chili")).toHaveLength(1);
+    expect(screen.getByText("20 / — g")).toBeTruthy();
+    await poll();
+    expect(photoRequests).toBe(4);
+    expect(dayRequests).toBe(4);
+  });
+
   it("includes today's completed photo estimates on the home dashboard", async () => {
     localStorage.setItem(
       "kirfit_guest_nutrition_v1",
@@ -222,7 +324,7 @@ describe("nutrition mobile workflow", () => {
     await screen.findByRole("alertdialog");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /^delete$/i }));
     await waitFor(() => expect(screen.queryByText("Protein day")).toBeNull());
-    expect(screen.getByText("No food recorded for this day.")).toBeTruthy();
+    expect(await screen.findByText("No food recorded for this day.")).toBeTruthy();
   });
 
   it("treats a photo estimate as ready and lets only its weight be edited", async () => {
@@ -266,6 +368,10 @@ describe("nutrition mobile workflow", () => {
     const open = await screen.findByRole("button", {
       name: /breaded fish and vegetables.*ready/i,
     });
+    await waitFor(() => expect(
+      JSON.parse(localStorage.getItem("kirfit_guest_nutrition_v1") || "{}").entries?.[0]?.title,
+    ).toBe("Breaded fish and vegetables"));
+    expect(screen.getAllByText("Breaded fish and vegetables")).toHaveLength(1);
     expect(container.querySelector(".nutrition-protein")?.textContent).toMatch(/30 \/ — g/);
     expect(container.querySelector(".nutrition-macros")?.textContent).toMatch(/360kcal/);
     expect(open.textContent).toMatch(/360 kcal.*30 g protein/i);
@@ -275,6 +381,7 @@ describe("nutrition mobile workflow", () => {
     expect(within(details).getByText(/recognized from the photo/i)).toBeTruthy();
     expect(screen.queryByText(/photo analysis is unavailable/i)).toBeNull();
     expect(within(details).queryByText(/optional questions/i)).toBeNull();
+    expect(within(details).getByRole("button", { name: "Correct with AI" })).toBeTruthy();
     expect(within(details).queryByLabelText("Meal name")).toBeNull();
     expect(within(details).queryByLabelText("Food")).toBeNull();
     const weight = within(details).getByRole("spinbutton") as HTMLInputElement;
@@ -287,8 +394,11 @@ describe("nutrition mobile workflow", () => {
     expect(within(details).getByText("720")).toBeTruthy();
     fireEvent.click(within(details).getByRole("button", { name: /save changes/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(photoDeleted).toBe(true));
     const saved = JSON.parse(localStorage.getItem("kirfit_guest_nutrition_v1") || "{}");
+    expect(saved.entries).toHaveLength(1);
     expect(saved.entries[0]).toMatchObject({
+      manuallyEdited: true,
       title: "Breaded fish and vegetables",
       calories: 720,
       proteinGrams: 60,
@@ -461,6 +571,115 @@ describe("nutrition mobile workflow", () => {
     }));
   });
 
+  it("saves a backdated guest estimate once, updates it and copies the thumbnail before cleanup", async () => {
+    const yesterday = moveLocalDate(localDate(), -1);
+    const entries = () => JSON.parse(localStorage.getItem("kirfit_guest_nutrition_v1") || "{}").entries;
+    let round = 0;
+    let thumbnailDeleted = false;
+    let thumbnailAvailable = false;
+    let thumbnailAtDelete: string | null = null;
+    const job = () => ({
+      analysisId: "guest-yesterday",
+      occurredOn: yesterday,
+      createdAt: new Date().toISOString(),
+      status: "completed",
+      thumbnailUrl: thumbnailDeleted ? null : "/api/nutrition/photos/guest-yesterday/thumbnail",
+      metadata: { clarificationRound: round },
+      result: {
+        summary: "Guest salad",
+        foods: [{ name: "Salad", estimatedGrams: 200, calories: [300, 240, 200][round], proteinGrams: 20 }],
+        clarificationQuestions: round ? [] : [{ id: "oil", question: "Oil?", options: ["Yes", "No"] }],
+      },
+    });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/photos")) return Response.json([job()]);
+      if (url.endsWith("/clarify")) {
+        round += 1;
+        return Response.json(job(), { status: 202 });
+      }
+      if (url.endsWith("/thumbnail") && init?.method === "DELETE") {
+        thumbnailAtDelete = entries()[0].thumbnailUrl;
+        thumbnailDeleted = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/thumbnail") && thumbnailAvailable)
+        return new Response(new Uint8Array([255, 216, 255]), { headers: { "Content-Type": "image/jpeg" } });
+      return new Response(null, { status: 503 });
+    }));
+    render(<Nutrition />);
+    await screen.findByText("No food recorded for this day.");
+    const id = entries()[0].id;
+    expect(entries()).toHaveLength(1);
+    expect(screen.getByText("0 / — g")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    fireEvent.click(await screen.findByRole("button", { name: /guest salad.*optional questions/i }));
+    expect(screen.getByText("20 / — g")).toBeTruthy();
+    fireEvent.click(screen.getByText("Optional questions"));
+    fireEvent.click(screen.getByLabelText("No"));
+    fireEvent.click(screen.getByRole("button", { name: /update estimate/i }));
+    await waitFor(() => expect(entries()).toMatchObject([{ id, calories: 240 }]));
+    expect(thumbnailDeleted).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /guest salad.*ready/i }));
+    expect(screen.queryByText("Optional questions")).toBeNull();
+    expect(screen.getByRole("button", { name: "Correct with AI" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    thumbnailAvailable = true;
+    fireEvent.click(screen.getByRole("button", { name: /back to today/i }));
+    await screen.findByText("No food recorded for this day.");
+    await waitFor(() => expect(thumbnailDeleted).toBe(true));
+    expect(thumbnailAtDelete).toBe("data:image/jpeg;base64,/9j/");
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    await screen.findByText("Guest salad");
+    expect(entries()).toMatchObject([{ id, thumbnailUrl: thumbnailAtDelete, calories: 240 }]);
+    expect(screen.getByText("20 / — g")).toBeTruthy();
+    expect(document.querySelector("img")?.src).toBe(thumbnailAtDelete);
+    fireEvent.click(screen.getByRole("button", { name: /guest salad.*ready/i }));
+    fireEvent.change(screen.getByPlaceholderText("Describe what should be corrected or added"), {
+      target: { value: "Only half a portion" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Correct with AI" }));
+    await waitFor(() => expect(entries()).toMatchObject([{ id, thumbnailUrl: thumbnailAtDelete, calories: 200 }]));
+    expect(screen.queryByLabelText("Optional questions")).toBeNull();
+  });
+
+  it("uses the linked account entry for totals and manual edits", async () => {
+    localStorage.removeItem("kirfit_guest");
+    localStorage.setItem("kirfit_token", "test-token");
+    const occurredAt = new Date().toISOString();
+    const item = { name: "Rice", amountGrams: 100, calories: 120, proteinGrams: 3, fatGrams: 0, carbsGrams: 25, fiberGrams: 1 };
+    const entry = { id: "saved", occurredAt, mealType: "lunch", title: "Rice", consumedPercent: 100,
+      items: [item], ...item, photo: { analysisId: "rice" } };
+    let patch: any;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/photos")) return Response.json(patch ? [] : [{
+        analysisId: "rice", entryId: entry.id, createdAt: occurredAt, status: "completed",
+        result: { summary: "Rice", foods: [item], clarificationQuestions: [{ id: "oil", question: "Oil?" }] },
+      }]);
+      if (url.includes("/days/")) {
+        const updated = patch ? { ...entry, ...patch, ...patch.items[0] } : entry;
+        return Response.json({ date: localDate(), entries: [updated], totals: updated });
+      }
+      if (url.endsWith("/entries/saved") && init?.method === "PATCH") {
+        patch = JSON.parse(String(init.body));
+        return Response.json(entry);
+      }
+      return new Response(null, { status: 404 });
+    }));
+    render(<Nutrition />);
+    const open = await screen.findByRole("button", { name: /rice.*optional questions/i });
+    expect(screen.getAllByText("Rice")).toHaveLength(1);
+    expect(screen.getByText("3 / — g")).toBeTruthy();
+    fireEvent.click(open);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await screen.findByText("6 / — g");
+    expect(patch).toMatchObject({ occurredAt, mealType: "lunch", items: [{ calories: 240 }] });
+    expect(patch).not.toHaveProperty("analysisId");
+    expect(screen.queryByLabelText("Optional questions")).toBeNull();
+  });
+
   it("labels the selected day and keeps meals separated while navigating", async () => {
     const today = localDate();
     const yesterday = moveLocalDate(today, -1);
@@ -528,6 +747,7 @@ describe("nutrition mobile workflow", () => {
     localStorage.setItem("kirfit_token", "test-token");
     const today = localDate();
     const yesterday = moveLocalDate(today, -1);
+    let requestedToday = false;
     let resolveToday!: (response: Response) => void;
     const delayedToday = new Promise<Response>((resolve) => { resolveToday = resolve; });
     const day = (date: string, title: string) => ({
@@ -550,7 +770,10 @@ describe("nutrition mobile workflow", () => {
     });
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes(`/api/nutrition/days/${today}`)) return delayedToday;
+      if (url.includes(`/api/nutrition/days/${today}`)) {
+        requestedToday = true;
+        return delayedToday;
+      }
       if (url.includes(`/api/nutrition/days/${yesterday}`)) {
         return new Response(JSON.stringify(day(yesterday, "Selected yesterday")), {
           status: 200,
@@ -564,6 +787,7 @@ describe("nutrition mobile workflow", () => {
     }));
 
     const { container } = render(<Nutrition />);
+    await waitFor(() => expect(requestedToday).toBe(true));
     fireEvent.click(within(container).getByRole("button", { name: "Previous day" }));
     await within(container).findByText("Selected yesterday");
 
@@ -634,6 +858,43 @@ describe("nutrition mobile workflow", () => {
     expect(document.body.textContent).not.toContain("0.30000000000000004");
   });
 
+  it("keeps a deleted guest meal out of the diary when thumbnail and cleanup requests fail", async () => {
+    const job = {
+      analysisId: "stale-guest-photo",
+      status: "completed",
+      createdAt: new Date().toISOString(),
+      thumbnailUrl: "/api/nutrition/photos/stale-guest-photo/thumbnail",
+      result: {
+        summary: "Guest rice",
+        foods: [{ name: "Rice", estimatedGrams: 100, calories: 130, proteinGrams: 3 }],
+      },
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/photos") && !init?.method) return Response.json([job]);
+      return new Response(null, { status: 503 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(<Nutrition />);
+    fireEvent.click(await screen.findByRole("button", { name: /guest rice.*ready/i }));
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /guest rice.*260 kcal/i }));
+    expect(fetchMock).toHaveBeenCalledWith(job.thumbnailUrl, expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    const confirmation = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmation).getByRole("button", { name: /^delete$/i }));
+    await screen.findByText("No food recorded for this day.");
+    expect(fetchMock).toHaveBeenCalledWith("/api/nutrition/photos/stale-guest-photo",
+      expect.objectContaining({ method: "DELETE" }));
+
+    view.unmount();
+    render(<Nutrition />);
+    await screen.findByText("No food recorded for this day.");
+    expect(screen.getByText("0 / — g")).toBeTruthy();
+    expect(screen.queryByText("Guest rice")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("kirfit_guest_nutrition_v1") || "{}").entries).toEqual([]);
+  });
+
   it("deletes a photo analysis only from details after confirmation", async () => {
     let deleted = false;
     const job = {
@@ -653,7 +914,7 @@ describe("nutrition mobile workflow", () => {
           fiberGrams: { estimate: 2 },
         }],
         assumptions: [],
-        clarificationQuestions: [],
+        clarificationQuestions: [{ id: "oil", question: "Oil?" }],
         sources: [{
           title: "Product source",
           url: "https://example.com/product",

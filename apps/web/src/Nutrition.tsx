@@ -16,7 +16,8 @@ import {
   X,
 } from "lucide-react";
 import { getLanguage } from "./i18n";
-import { token } from "./api";
+import { isGuest } from "./api";
+import { deletedGuestAnalysisIds, retainGuestThumbnail, saveGuestEstimate } from "./nutritionGuest";
 import {
   analyzeMeal,
   analyzeMealText,
@@ -410,6 +411,8 @@ const nutritionTotalsWithPhotoJobs = (
   const totals = { ...(day?.totals || emptyNutrients()) };
   for (const job of photoJobsForDate(jobs, date)) {
     if (!job.result && !job.analysis) continue;
+    if (day?.entries.some((entry) =>
+      entry.id === job.entryId || entry.sourceAnalysisId === job.analysisId)) continue;
     const estimate = sumItems(normalizeMealAnalysis(job).items);
     totals.calories += estimate.calories;
     totals.proteinGrams += estimate.proteinGrams;
@@ -420,17 +423,91 @@ const nutritionTotalsWithPhotoJobs = (
   return totals;
 };
 
-export function NutritionDashboardCard({ open }: { open: () => void }) {
+function useNutritionDay(date: string) {
   const [day, setDay] = useState<NutritionDay>();
   const [jobs, setJobs] = useState<PhotoAnalysisJob[]>([]);
+  const [failedPoll, setFailedPoll] = useState<number>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const load = (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    setRevision((value) => value + 1);
+  };
+
   useEffect(() => {
-    Promise.all([nutritionDay(localDate()), photoAnalysisJobs().catch(() => [])])
-      .then(([nextDay, nextJobs]) => {
-        setDay(nextDay);
-        setJobs(nextJobs);
+    let cancelled = false;
+    const guest = isGuest();
+    const refresh = async () => {
+      // Read the day after the jobs so the snapshot includes entries
+      // committed before the server reported completion.
+      const fetched = await photoAnalysisJobs().catch(() => null);
+      if (cancelled || guest !== isGuest()) return;
+      const deleted = guest ? deletedGuestAnalysisIds() : undefined;
+      const nextJobs: PhotoAnalysisJob[] = [];
+      for (const job of fetched ?? []) {
+        if (deleted?.has(job.analysisId)) {
+          void deletePhotoAnalysis(job.analysisId).catch(() => undefined);
+          continue;
+        }
+        if (!guest || job.status === "processing" || !(job.result || job.analysis)) {
+          nextJobs.push(job);
+          continue;
+        }
+        const analysis = normalizeMealAnalysis(job);
+        const entry = saveGuestEstimate(job, analysis);
+        if (!entry) continue;
+        // A failed download or local write leaves the private thumbnail
+        // intact for a retry. Never replace a manual edit with a late result.
+        if (job.thumbnailUrl || entry.manuallyEdited) {
+          void retainGuestThumbnail(job, entry).then((thumbnailUrl) => {
+            if (cancelled || !thumbnailUrl || thumbnailUrl === entry.thumbnailUrl) return;
+            setJobs((current) => current.map((item) => item.analysisId === job.analysisId
+              ? { ...item, thumbnailUrl } : item));
+          }).catch(() => undefined);
+        }
+        if (!entry.manuallyEdited && (entry.analysisRound ?? 0) <= analysis.clarificationRound)
+          nextJobs.push({ ...job, entryId: entry.id, thumbnailUrl: entry.thumbnailUrl });
+      }
+      const nextDay = await nutritionDay(date);
+      if (cancelled) return;
+      // Clear the retry only after both requests succeeded.
+      setFailedPoll(fetched === null ? revision : undefined);
+      setDay(nextDay);
+      // Only a successful list response can remove pending jobs. Reconcile
+      // the previous list with local edits and deletions even during an outage.
+      setJobs((current) => (fetched === null ? current : nextJobs).flatMap((job) => {
+        if (deleted?.has(job.analysisId)) return [];
+        const linked = nextDay.entries.find((entry) => entry.sourceAnalysisId === job.analysisId);
+        if (linked?.manuallyEdited) return [];
+        return [{
+          ...job,
+          entryId: job.entryId || linked?.id,
+          thumbnailUrl: linked?.thumbnailUrl || job.thumbnailUrl,
+        }];
+      }));
+      setError("");
+    };
+    void refresh()
+      .catch(() => {
+        if (cancelled) return;
+        setFailedPoll(revision);
+        setError(nt("loadFailed"));
       })
-      .catch(() => undefined);
-  }, []);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [date, revision]);
+
+  useEffect(() => {
+    if (failedPoll === undefined && !jobs.some((job) => job.status === "processing")) return;
+    const timer = window.setTimeout(() => load(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [jobs, failedPoll]);
+  return { day, jobs, setJobs, loading: loading || (!error && day?.date !== date), error, load };
+}
+
+export function NutritionDashboardCard({ open }: { open: () => void }) {
+  const { day, jobs } = useNutritionDay(localDate());
   if (!day) return null;
   const totals = nutritionTotalsWithPhotoJobs(day, jobs, localDate());
   const percent = day.proteinTarget
@@ -456,40 +533,11 @@ export function NutritionDashboardCard({ open }: { open: () => void }) {
 
 export function Nutrition() {
   const [date, setDate] = useState(localDate());
-  const [day, setDay] = useState<NutritionDay>();
-  const [jobs, setJobs] = useState<PhotoAnalysisJob[]>([]);
+  const { day, jobs, setJobs, loading, error, load } = useNutritionDay(date);
   const [pendingUploads, setPendingUploads] = useState<PendingPhotoUpload[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [editor, setEditor] = useState<NutritionEntry | PhotoAnalysisJob | "new">();
   const [deleteTarget, setDeleteTarget] = useState<NutritionEntry | PhotoAnalysisJob>();
-  const loadSequence = useRef(0);
-  const load = (showLoading = true) => {
-    const sequence = ++loadSequence.current;
-    if (showLoading) setLoading(true);
-    setError("");
-    return Promise.all([nutritionDay(date), photoAnalysisJobs().catch(() => [])])
-      .then(([nextDay, nextJobs]) => {
-        if (sequence !== loadSequence.current) return;
-        setDay(nextDay);
-        setJobs(nextJobs);
-      })
-      .catch(() => {
-        if (sequence === loadSequence.current) setError(nt("loadFailed"));
-      })
-      .finally(() => {
-        if (showLoading && sequence === loadSequence.current) setLoading(false);
-      });
-  };
-  useEffect(() => { void load(); }, [date]);
-  useEffect(() => {
-    if (!jobs.some((job) => job.status === "processing")) return;
-    const timer = window.setInterval(() => {
-      photoAnalysisJobs().then(setJobs).catch(() => undefined);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [jobs]);
   const visibleJobs = useMemo(
     () => photoJobsForDate(jobs, date),
     [date, jobs],
@@ -509,10 +557,11 @@ export function Nutrition() {
       (["breakfast", "lunch", "dinner", "snack"] as const)
         .map((type) => ({
           type,
-          entries: day?.entries.filter((entry) => entry.mealType === type) || [],
+          entries: day?.entries.filter((entry) =>
+            entry.mealType === type && !visibleJobs.some((job) => job.entryId === entry.id)) || [],
         }))
         .filter((group) => group.entries.length),
-    [day],
+    [day, visibleJobs],
   );
   const queueTextAnalysis = (
     description: string,
@@ -613,7 +662,9 @@ export function Nutrition() {
         </>
       )}
       {editor && <MealEditor
-        value={editor !== "new" && "id" in editor ? editor : undefined}
+        value={editor === "new" ? undefined : "id" in editor
+          ? editor
+          : day?.entries.find((entry) => entry.id === editor.entryId)}
         job={editor !== "new" && "analysisId" in editor ? editor : undefined}
         date={date}
         onClose={() => setEditor(undefined)}
@@ -623,7 +674,7 @@ export function Nutrition() {
           setPendingUploads((current) => [upload, ...current]);
           setEditor(undefined);
           void analyzeMeal(file, date)
-            .then(() => photoAnalysisJobs().then(setJobs))
+            .then(() => load(false))
             .catch(() => setUploadError(nt("analysisFailed")))
             .finally(() => {
               URL.revokeObjectURL(upload.previewUrl);
@@ -699,11 +750,9 @@ function PhotoAnalysisCard({ job, onOpen }: {
 
 function PrivateThumbnail({ src }: { src: string }) {
   const [objectUrl, setObjectUrl] = useState<string>();
+  const local = src.startsWith("blob:") || src.startsWith("data:");
   useEffect(() => {
-    if (src.startsWith("blob:") || src.startsWith("data:")) {
-      setObjectUrl(src);
-      return;
-    }
+    if (local) return;
     const controller = new AbortController();
     let createdUrl: string | undefined;
     const headers = analysisHeaders();
@@ -721,9 +770,10 @@ function PrivateThumbnail({ src }: { src: string }) {
       controller.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [src]);
-  return objectUrl ? (
-    <img src={objectUrl} alt="" />
+  }, [src, local]);
+  const image = local ? src : objectUrl;
+  return image ? (
+    <img src={image} alt="" />
   ) : (
     <span className="nutrition-entry-icon"><Utensils /></span>
   );
@@ -763,13 +813,7 @@ function MealEditor({ value, job, date, onClose, onUpload, onQueued, onTextQueue
   const initialAnalysis = job && (job.result || job.analysis)
     ? normalizeMealAnalysis(job)
     : undefined;
-  const initialStage = value
-    ? "review"
-    : job?.status === "processing"
-      ? "loading"
-      : job
-        ? "review"
-        : "choose";
+  const initialStage = job?.status === "processing" ? "loading" : value || job ? "review" : "choose";
   const [stage, setStage] = useState<"choose" | "loading" | "review">(initialStage);
   const analysis = initialAnalysis;
   const initialItems = value?.items?.length
@@ -796,10 +840,10 @@ function MealEditor({ value, job, date, onClose, onUpload, onQueued, onTextQueue
     onUpload(file);
   };
   const full = sumItems(items);
-  const photoResult = Boolean((job && initialAnalysis) || value?.thumbnailUrl);
+  const photoResult = Boolean(initialAnalysis || value?.thumbnailUrl || value?.sourceAnalysisId);
   const occurredAt =
     value?.occurredAt ||
-    new Date(`${date}T${new Date().toTimeString().slice(0, 8)}`).toISOString();
+    new Date(`${job?.occurredOn || date}T${new Date().toTimeString().slice(0, 8)}`).toISOString();
   return <div className="nutrition-modal" role="dialog" aria-modal="true" aria-labelledby="meal-editor-title">
     <div className="nutrition-modal-panel">
       <div className="nutrition-modal-title"><h2 id="meal-editor-title">{stage === "review" ? nt(photoResult ? "details" : "review") : nt("addFood")}</h2><button aria-label={nt("cancel")} onClick={onClose}><X /></button></div>
@@ -832,7 +876,14 @@ function MealEditor({ value, job, date, onClose, onUpload, onQueued, onTextQueue
         {!photoResult && consumedPercent === 0 && <p className="nutrition-alert">{nt("discardZero")}</p>}
         <button className="primary nutrition-save" disabled={saving || consumedPercent === 0 || !title.trim() || items.some(item => !item.name.trim())} onClick={async () => {
           setSaving(true); setError("");
-          try { await saveNutritionEntry({ id: value?.id, occurredAt, mealType, title: title.trim(), consumedPercent, items, ...full, thumbnailUrl: analysis?.thumbnailUrl || value?.thumbnailUrl, assumptions: analysis?.assumptions || value?.assumptions, uncertainty: analysis?.uncertainty || value?.uncertainty, originalAnalysis: value?.originalAnalysis || analysis }); if (!token() && analysis) await deletePhotoAnalysis(analysis.id).catch(() => undefined); onSaved(); }
+          try {
+            await saveNutritionEntry({
+              id: value?.id || job?.entryId,
+              occurredAt, mealType, title: title.trim(), consumedPercent, items, ...full,
+              originalAnalysis: analysis || value?.originalAnalysis,
+            });
+            onSaved();
+          }
           catch { setError(nt("saveFailed")); setSaving(false); }
         }}>{nt(photoResult ? "saveChanges" : "save")}</button>
         {job && analysis && <AiCorrection analysis={analysis} onQueued={onQueued} />}
@@ -985,5 +1036,10 @@ function ConfirmDelete({ target, onCancel, onDeleted }: { target: NutritionEntry
     : isPhoto
       ? nt("processing")
       : target.title;
-  return <div className="nutrition-modal confirm" role="alertdialog" aria-modal="true"><div className="nutrition-modal-panel"><h2>{nt(isPhoto ? "deletePhotoTitle" : "deleteTitle")}</h2><p>{title}</p><p>{nt(isPhoto ? "deletePhotoText" : "deleteText")}</p>{error && <p className="nutrition-alert error">{error}</p>}<div className="nutrition-confirm-actions"><button onClick={onCancel}>{nt("cancel")}</button><button className="danger-button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { if (isPhoto) await deletePhotoAnalysis(target.analysisId); else await deleteNutritionEntry(target.id); onDeleted(); } catch { setError(nt("deleteFailed")); setBusy(false); } }}>{nt("delete")}</button></div></div></div>;
+  return <div className="nutrition-modal confirm" role="alertdialog" aria-modal="true"><div className="nutrition-modal-panel"><h2>{nt(isPhoto ? "deletePhotoTitle" : "deleteTitle")}</h2><p>{title}</p><p>{nt(isPhoto ? "deletePhotoText" : "deleteText")}</p>{error && <p className="nutrition-alert error">{error}</p>}<div className="nutrition-confirm-actions"><button onClick={onCancel}>{nt("cancel")}</button><button className="danger-button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try {
+    if (!isPhoto) await deleteNutritionEntry(target.id);
+    else if (target.entryId) await deleteNutritionEntry(target.entryId);
+    else await deletePhotoAnalysis(target.analysisId);
+    onDeleted();
+  } catch { setError(nt("deleteFailed")); setBusy(false); } }}>{nt("delete")}</button></div></div></div>;
 }

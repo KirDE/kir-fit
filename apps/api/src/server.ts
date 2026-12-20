@@ -36,7 +36,7 @@ import {
   type Nutrients,
   type ProteinTargetMode,
 } from "./domain.js";
-import { createNutritionPhotoRouter } from "./nutrition/photo-routes.js";
+import { createNutritionPhotoRouter, type AutomaticNutritionInput } from "./nutrition/photo-routes.js";
 import { PrivateFoodPhotoStore } from "./nutrition/food-image.js";
 
 const prisma = new PrismaClient();
@@ -1280,106 +1280,112 @@ app.post(
   auth,
   asyncRoute(async (req, res) => {
     const body = createEntrySchema.parse(req.body);
-    const occurredAt = new Date(body.occurredAt);
-    validateNutritionDate(occurredAt);
-    const full = sumNutrients(body.items);
-    const scaled = scaleNutrients(full, body.consumedPercent);
-    const photoManifest = body.analysisId
-      ? await nutritionPhotoStore.requireOwned(body.analysisId, userId(req))
-      : null;
-    if (photoManifest?.status === "processing")
-      throw Object.assign(new Error("nutrition_analysis_still_processing"), {
-        status: 409,
-      });
-    if (photoManifest?.status === "completed" && !photoManifest.result)
-      throw Object.assign(new Error("nutrition_analysis_result_missing"), {
-        status: 409,
-      });
-    const thumbnailBytes = photoManifest?.thumbnailFile
-      ? await nutritionPhotoStore.thumbnail(photoManifest.analysisId, userId(req))
-      : null;
-    const analysisResult = photoManifest?.result as any;
-    const providerMetadata = photoManifest?.providerMetadata as any;
-    const entry = await prisma.nutritionEntry.create({
-      data: {
-        userId: userId(req),
-        occurredAt,
-        mealType: body.mealType,
-        title: body.title,
-        consumedPercent: decimal(body.consumedPercent),
-        ...nutrientDatabaseFields(full, "full"),
-        ...nutrientDatabaseFields(scaled),
-        items: {
-          create: body.items.map((item, index) => ({
-            name: item.name,
-            amountGrams:
-              item.amountGrams === undefined || item.amountGrams === null
-                ? null
-                : decimal(item.amountGrams),
-            ...nutrientDatabaseFields(item),
-            sortOrder: index,
-          })),
-        },
-        photo: photoManifest
-          ? {
-              create: {
-                storageKey: photoManifest.analysisId,
-                thumbnailStorageKey: thumbnailBytes
-                  ? photoManifest.analysisId
-                  : null,
-                mimeType: "image/jpeg",
-                sizeBytes: thumbnailBytes?.byteLength ?? 0,
-                sha256: thumbnailBytes
-                  ? createHash("sha256").update(thumbnailBytes).digest("hex")
-                  : null,
-                originalDeletedAt: new Date(),
-              },
-            }
-          : undefined,
-        analysis: photoManifest
-          ? {
-              create: {
-                state: photoManifest.status,
-                provider: providerMetadata?.provider ?? null,
-                model: providerMetadata?.model ?? null,
-                schemaVersion: providerMetadata?.schemaVersion ?? null,
-                assumptions: analysisResult?.assumptions ?? undefined,
-                uncertainty: analysisResult
-                  ? {
-                      overallConfidence: analysisResult.overallConfidence,
-                      alternatives: analysisResult.alternatives ?? [],
-                      totals: analysisResult.totals ?? null,
-                    }
-                  : undefined,
-                analyzedAt:
-                  photoManifest.status === "completed" ? new Date() : null,
-                clarifications: analysisResult?.clarificationQuestions?.length
-                  ? {
-                      create: analysisResult.clarificationQuestions.map(
-                        (question: any) => ({
-                          questionKey: question.id,
-                          question: question.question,
-                          options: question.options ?? [],
-                          required: question.required ?? true,
-                        }),
-                      ),
-                    }
-                  : undefined,
-              },
-            }
-          : undefined,
-      },
-      include: nutritionEntryInclude,
-    });
-    if (photoManifest) {
-      await nutritionPhotoStore.update(photoManifest.analysisId, userId(req), {
-        expiresAt: new Date("9999-12-31T23:59:59.999Z").toISOString(),
-        finalizedAt: new Date().toISOString(),
-      });
-    }
-    res.status(201).json(serializeNutritionEntry(entry));
+    const uid = userId(req);
+    const save = () => createOrEditNutritionEntry(uid, body);
+    const { entry, created } = body.analysisId
+      ? await nutritionPhotoStore.exclusive(body.analysisId, save)
+      : await save();
+    res.status(created ? 201 : 200).json(serializeNutritionEntry(entry));
   }),
 );
+
+async function createOrEditNutritionEntry(uid: string, body: z.infer<typeof createEntrySchema>) {
+  const occurredAt = new Date(body.occurredAt);
+  validateNutritionDate(occurredAt);
+  const full = sumNutrients(body.items);
+  const scaled = scaleNutrients(full, body.consumedPercent);
+  const photoManifest = body.analysisId
+    ? await nutritionPhotoStore.requireOwned(body.analysisId, uid)
+    : null;
+  if (photoManifest) {
+    // Older clients POST their edits using the analysis ID instead of PATCHing the entry.
+    const linked = await prisma.nutritionPhoto.findUnique({
+      where: { storageKey: photoManifest.analysisId },
+      select: { entryId: true },
+    });
+    if (linked) {
+      const entry = await editNutritionEntry(uid, linked.entryId, {
+        ...body,
+        occurredAt: photoManifest.occurredOn ? undefined : body.occurredAt,
+      });
+      return { entry, created: false };
+    }
+  }
+  if (photoManifest?.status === "processing")
+    throw Object.assign(new Error("nutrition_analysis_still_processing"), {
+      status: 409,
+    });
+  if (photoManifest?.status === "completed" && !photoManifest.result)
+    throw Object.assign(new Error("nutrition_analysis_result_missing"), {
+      status: 409,
+    });
+  const thumbnailBytes = photoManifest?.thumbnailFile
+    ? await nutritionPhotoStore.thumbnail(photoManifest.analysisId, uid)
+    : null;
+  const analysisResult = photoManifest?.result as any;
+  const providerMetadata = photoManifest?.providerMetadata as any;
+  const entry = await prisma.nutritionEntry.create({
+    data: {
+      userId: uid,
+      occurredAt,
+      mealType: body.mealType,
+      title: body.title,
+      consumedPercent: decimal(body.consumedPercent),
+      ...nutrientDatabaseFields(full, "full"),
+      ...nutrientDatabaseFields(scaled),
+      items: {
+        create: body.items.map((item, index) => ({
+          name: item.name,
+          amountGrams:
+            item.amountGrams === undefined || item.amountGrams === null
+              ? null
+              : decimal(item.amountGrams),
+          ...nutrientDatabaseFields(item),
+          sortOrder: index,
+        })),
+      },
+      photo: photoManifest
+        ? {
+            create: {
+              storageKey: photoManifest.analysisId,
+              thumbnailStorageKey: thumbnailBytes
+                ? photoManifest.analysisId
+                : null,
+              mimeType: "image/jpeg",
+              sizeBytes: thumbnailBytes?.byteLength ?? 0,
+              sha256: thumbnailBytes
+                ? createHash("sha256").update(thumbnailBytes).digest("hex")
+                : null,
+              originalDeletedAt: new Date(),
+            },
+          }
+        : undefined,
+      analysis: photoManifest
+        ? {
+            create: {
+              state: photoManifest.status,
+              provider: providerMetadata?.provider ?? null,
+              model: providerMetadata?.model ?? null,
+              schemaVersion: providerMetadata?.schemaVersion ?? null,
+              assumptions: analysisResult?.assumptions ?? undefined,
+              uncertainty: analysisResult
+                ? {
+                    overallConfidence: analysisResult.overallConfidence,
+                    alternatives: analysisResult.alternatives ?? [],
+                    totals: analysisResult.totals ?? null,
+                  }
+                : undefined,
+              analyzedAt:
+                photoManifest.status === "completed" ? new Date() : null,
+            },
+          }
+        : undefined,
+    },
+    include: nutritionEntryInclude,
+  });
+  if (photoManifest) await nutritionPhotoStore.finalize(photoManifest.analysisId, uid, entry.id);
+  return { entry, created: true };
+}
 
 app.get(
   "/api/nutrition/entries/:id",
@@ -1400,51 +1406,71 @@ app.patch(
     const body = entryFieldsSchema.partial().strict()
       .refine((value) => Object.keys(value).length > 0, "empty_entry_patch")
       .parse(req.body);
-    const existing = await prisma.nutritionEntry.findFirstOrThrow({
-      where: { id: req.params.id, userId: userId(req) },
-      include: { items: true },
+    const uid = userId(req);
+    const { id } = req.params;
+    const photo = await prisma.nutritionPhoto.findUnique({
+      where: { entryId: id, entry: { userId: uid } },
+      select: { storageKey: true },
     });
-    const occurredAt = body.occurredAt
-      ? new Date(body.occurredAt)
-      : existing.occurredAt;
-    validateNutritionDate(occurredAt);
-    const items = body.items ?? existing.items.map(serializeNutritionItem);
-    const full = sumNutrients(items);
-    const consumedPercent = body.consumedPercent ?? num(existing.consumedPercent);
-    const scaled = scaleNutrients(full, consumedPercent);
-    const entry = await prisma.$transaction(async (tx) => {
-      if (body.items) {
-        await tx.nutritionItem.deleteMany({ where: { entryId: existing.id } });
-      }
-      return tx.nutritionEntry.update({
-        where: { id: existing.id, userId: userId(req) },
-        data: {
-          occurredAt,
-          mealType: body.mealType,
-          title: body.title,
-          consumedPercent: decimal(consumedPercent),
-          ...nutrientDatabaseFields(full, "full"),
-          ...nutrientDatabaseFields(scaled),
-          items: body.items
-            ? {
-                create: body.items.map((item, index) => ({
-                  name: item.name,
-                  amountGrams:
-                    item.amountGrams === undefined || item.amountGrams === null
-                      ? null
-                      : decimal(item.amountGrams),
-                  ...nutrientDatabaseFields(item),
-                  sortOrder: index,
-                })),
-              }
-            : undefined,
-        },
-        include: nutritionEntryInclude,
-      });
-    });
+    const edit = () => editNutritionEntry(uid, id, body);
+    const entry = photo ? await nutritionPhotoStore.exclusive(photo.storageKey, edit) : await edit();
     res.json(serializeNutritionEntry(entry));
   }),
 );
+
+async function editNutritionEntry(
+  uid: string,
+  id: string,
+  body: Partial<z.infer<typeof entryFieldsSchema>>,
+) {
+  const existing = await prisma.nutritionEntry.findFirstOrThrow({
+    where: { id, userId: uid },
+    include: { items: true, photo: true },
+  });
+  const occurredAt = body.occurredAt
+    ? new Date(body.occurredAt)
+    : existing.occurredAt;
+  validateNutritionDate(occurredAt);
+  const items = body.items ?? existing.items.map(serializeNutritionItem);
+  const full = sumNutrients(items);
+  const consumedPercent = body.consumedPercent ?? num(existing.consumedPercent);
+  const scaled = scaleNutrients(full, consumedPercent);
+  const entry = await prisma.$transaction(async (tx) => {
+    if (existing.photo) {
+      await tx.nutritionClarification.deleteMany({ where: { analysis: { entryId: id } } });
+    }
+    if (body.items) {
+      await tx.nutritionItem.deleteMany({ where: { entryId: existing.id } });
+    }
+    return tx.nutritionEntry.update({
+      where: { id: existing.id, userId: uid },
+      data: {
+        occurredAt,
+        mealType: body.mealType,
+        title: body.title,
+        consumedPercent: decimal(consumedPercent),
+        ...nutrientDatabaseFields(full, "full"),
+        ...nutrientDatabaseFields(scaled),
+        items: body.items
+          ? {
+              create: body.items.map((item, index) => ({
+                name: item.name,
+                amountGrams:
+                  item.amountGrams === undefined || item.amountGrams === null
+                    ? null
+                    : decimal(item.amountGrams),
+                ...nutrientDatabaseFields(item),
+                sortOrder: index,
+              })),
+            }
+          : undefined,
+      },
+      include: nutritionEntryInclude,
+    });
+  });
+  if (existing.photo) await nutritionPhotoStore.finalize(existing.photo.storageKey, uid, id);
+  return entry;
+}
 
 app.delete(
   "/api/nutrition/entries/:id",
@@ -1551,6 +1577,7 @@ app.use(
     ownerId: userId,
     store: nutritionPhotoStore,
     ephemeral: (request: any) => request.auth?.guest === true,
+    persistResult: persistAutomaticNutritionEntry,
   }),
 );
 
@@ -1804,6 +1831,108 @@ function serializeNutritionItem(item: any) {
     fiberGrams: num(item.fiberGrams),
     ...(item.sortOrder === undefined ? {} : { sortOrder: item.sortOrder }),
   };
+}
+
+function analysisDate(input: AutomaticNutritionInput) {
+  const created = new Date(input.createdAt);
+  const timezone = input.timezone || "UTC";
+  if (!input.occurredOn || localDateKey(created, timezone) === input.occurredOn) return created;
+  // Anchor backdated meals well inside the selected local day, including DST changes.
+  return new Date(localDateToUtc(input.occurredOn, timezone).getTime() + 12 * 60 * 60_000);
+}
+
+export async function persistAutomaticNutritionEntry(input: AutomaticNutritionInput) {
+  if (input.ownerId.startsWith("guest-")) return undefined;
+  const items = input.analysis.foods.map((food) => ({
+    name: food.name.slice(0, 120),
+    amountGrams: food.portion.estimatedGrams,
+    calories: food.calories.estimate,
+    proteinGrams: food.proteinGrams.estimate,
+    fatGrams: food.fatGrams.estimate,
+    carbsGrams: food.carbsGrams.estimate,
+    fiberGrams: food.fiberGrams.estimate,
+  }));
+  const full = sumNutrients(items);
+  const questions = input.analysis.clarificationQuestions.map((question) => ({
+    questionKey: question.id,
+    question: question.question,
+    options: question.options,
+    required: false,
+  }));
+  const analysisFields = {
+    state: "completed",
+    provider: typeof input.metadata.provider === "string" ? input.metadata.provider : null,
+    model: typeof input.metadata.model === "string" ? input.metadata.model : null,
+    schemaVersion: typeof input.metadata.schemaVersion === "string" ? input.metadata.schemaVersion : null,
+    assumptions: input.analysis.assumptions,
+    uncertainty: {
+      overallConfidence: input.analysis.overallConfidence,
+      alternatives: input.analysis.alternatives,
+      totals: input.analysis.totals,
+    },
+    analyzedAt: new Date(),
+  };
+  const fields = {
+    title: input.analysis.summary.slice(0, 160),
+    ...nutrientDatabaseFields(full, "full"),
+    items: {
+      create: items.map((item, sortOrder) => ({
+        name: item.name, amountGrams: decimal(item.amountGrams),
+        ...nutrientDatabaseFields(item), sortOrder,
+      })),
+    },
+  };
+  const linkedPhoto = await prisma.nutritionPhoto.findUnique({
+    where: { storageKey: input.analysisId, entry: { userId: input.ownerId } },
+    select: { entry: { select: { id: true, consumedPercent: true } } },
+  });
+  if (linkedPhoto) {
+    const { id, consumedPercent } = linkedPhoto.entry;
+    // A replay of the first estimate must never reset a refined or edited meal.
+    if (!input.metadata.clarificationRound) return id;
+    await prisma.nutritionEntry.update({
+      where: { id, userId: input.ownerId },
+      data: {
+        ...fields,
+        ...nutrientDatabaseFields(scaleNutrients(full, num(consumedPercent))),
+        items: { deleteMany: {}, ...fields.items },
+        analysis: {
+          update: { ...analysisFields, clarifications: { deleteMany: {} } },
+        },
+      },
+    });
+    return id;
+  }
+  if (input.entryId) throw new Error("nutrition_entry_no_longer_linked");
+
+  const thumbnailBytes = await input.thumbnail?.();
+  const entry = await prisma.nutritionEntry.create({
+    data: {
+      userId: input.ownerId,
+      occurredAt: analysisDate(input),
+      mealType: "snack",
+      ...fields,
+      consumedPercent: decimal(100),
+      ...nutrientDatabaseFields(full),
+      photo: {
+        create: {
+          storageKey: input.analysisId,
+          thumbnailStorageKey: thumbnailBytes ? input.analysisId : null,
+          mimeType: "image/jpeg",
+          sizeBytes: thumbnailBytes?.byteLength ?? 0,
+          sha256: thumbnailBytes ? createHash("sha256").update(thumbnailBytes).digest("hex") : null,
+          originalDeletedAt: new Date(),
+        },
+      },
+      analysis: {
+        create: {
+          ...analysisFields,
+          clarifications: { create: questions },
+        },
+      },
+    },
+  });
+  return entry.id;
 }
 
 function serializeNutritionEntry(entry: any) {
