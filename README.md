@@ -15,7 +15,7 @@ The domains are separated in the data model (`workouts`, `body weight`, machines
 
 1. Copy `.env.example` to `.env` and set strong values.
 2. Start PostgreSQL: `docker compose up -d db`.
-3. Install dependencies: `npm ci`.
+3. Use Node.js 22.12+ on the 22.x line or Node.js 24+. Install dependencies and generate Prisma Client with `npm ci && npm exec -w @kir-fit/api -- prisma generate`.
 4. Run migrations and seed: `npm run db:migrate && npm run db:seed`.
 5. Start API and web app in separate terminals: `npm run dev -w @kir-fit/api` and `npm run dev -w @kir-fit/web`.
 

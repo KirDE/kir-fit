@@ -3,6 +3,7 @@ node_modules
 **/dist
 .git
 .env
+**/.env
 uploads
 coverage
 *.log
