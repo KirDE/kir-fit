@@ -443,9 +443,6 @@ function useNutritionDay(date: string) {
       // committed before the server reported completion.
       const fetched = await photoAnalysisJobs().catch(() => null);
       if (cancelled || guest !== isGuest()) return;
-      // Re-arm the timer on every failed attempt, even if the day request
-      // also fails or the first poll after an upload never returned a job.
-      setFailedPoll(fetched === null ? revision : undefined);
       const deleted = guest ? deletedGuestAnalysisIds() : undefined;
       const nextJobs: PhotoAnalysisJob[] = [];
       for (const job of fetched ?? []) {
@@ -474,6 +471,8 @@ function useNutritionDay(date: string) {
       }
       const nextDay = await nutritionDay(date);
       if (cancelled) return;
+      // Clear the retry only after both requests succeeded.
+      setFailedPoll(fetched === null ? revision : undefined);
       setDay(nextDay);
       // Only a successful list response can remove pending jobs. Reconcile
       // the previous list with local edits and deletions even during an outage.
@@ -490,7 +489,11 @@ function useNutritionDay(date: string) {
       setError("");
     };
     void refresh()
-      .catch(() => { if (!cancelled) setError(nt("loadFailed")); })
+      .catch(() => {
+        if (cancelled) return;
+        setFailedPoll(revision);
+        setError(nt("loadFailed"));
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [date, revision]);

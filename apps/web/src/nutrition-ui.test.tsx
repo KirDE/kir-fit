@@ -175,6 +175,64 @@ describe("nutrition mobile workflow", () => {
     expect(photos).toHaveBeenCalledTimes(4);
   });
 
+  it("resumes account polling after day requests fail while the photo list succeeds", async () => {
+    localStorage.removeItem("kirfit_guest");
+    localStorage.setItem("kirfit_token", "test-token");
+    vi.useFakeTimers();
+    const date = localDate();
+    const createdAt = new Date().toISOString();
+    const pending = {
+      analysisId: "day-recovery", status: "processing", occurredOn: date, createdAt,
+      description: "Pending lunch",
+    };
+    const totals = { calories: 300, proteinGrams: 20, fatGrams: 8, carbsGrams: 37, fiberGrams: 4 };
+    const item = { name: "Chili", amountGrams: 250, ...totals };
+    const entry = {
+      id: "saved-lunch", occurredAt: createdAt, mealType: "lunch", title: "Chili",
+      consumedPercent: 100, items: [item], ...totals,
+    };
+    const completed = {
+      ...pending, status: "completed", entryId: entry.id,
+      result: { summary: entry.title, foods: [item] },
+    };
+    let photoRequests = 0;
+    let dayRequests = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/nutrition/photos")) {
+        photoRequests++;
+        return Response.json([photoRequests < 3 ? pending : completed]);
+      }
+      if (url.includes(`/api/nutrition/days/${date}`)) {
+        dayRequests++;
+        if (dayRequests === 1)
+          return Response.json({ date, entries: [], totals: { calories: 0, proteinGrams: 0 } });
+        if (dayRequests <= 3) return Response.json({ error: "Unavailable" }, { status: 503 });
+        return Response.json({ date, entries: [entry], totals });
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    const poll = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    };
+    await act(async () => { render(<Nutrition />); });
+    expect(screen.getByText("Pending lunch")).toBeTruthy();
+    for (const attempt of [2, 3]) {
+      await poll();
+      expect(photoRequests).toBe(attempt);
+      expect(dayRequests).toBe(attempt);
+      expect(screen.getByText("Could not load nutrition data.")).toBeTruthy();
+    }
+    await poll();
+    expect(screen.queryByText("Could not load nutrition data.")).toBeNull();
+    expect(screen.getAllByText("Chili")).toHaveLength(1);
+    expect(screen.getByText("20 / — g")).toBeTruthy();
+    await poll();
+    expect(photoRequests).toBe(4);
+    expect(dayRequests).toBe(4);
+  });
+
   it("includes today's completed photo estimates on the home dashboard", async () => {
     localStorage.setItem(
       "kirfit_guest_nutrition_v1",
