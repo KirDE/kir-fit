@@ -20,6 +20,7 @@ type GuestNutritionProfile = {
 type GuestNutritionState = {
   profile: GuestNutritionProfile;
   entries: NutritionEntry[];
+  deletedAnalysisIds?: string[];
 };
 
 const initial = (): GuestNutritionState => ({
@@ -43,6 +44,8 @@ const load = (): GuestNutritionState => {
 
 const save = (state: GuestNutritionState) =>
   localStorage.setItem(KEY, JSON.stringify(state));
+
+export const deletedGuestAnalysisIds = () => new Set(load().deletedAnalysisIds);
 
 const parseBody = (init: RequestInit) =>
   init.body ? JSON.parse(String(init.body)) : {};
@@ -136,6 +139,7 @@ const normalizedEntry = (value: Partial<NutritionEntry>, id?: string) => {
 // status response cannot leave an unlinked meal behind.
 export function saveGuestEstimate(job: PhotoAnalysisJob, analysis: MealAnalysis) {
   const state = load();
+  if (state.deletedAnalysisIds?.includes(job.analysisId)) return;
   const index = state.entries.findIndex((entry) => entry.sourceAnalysisId === job.analysisId);
   const existing = state.entries[index];
   if (existing && (existing.manuallyEdited || (existing.analysisRound ?? 0) >= analysis.clarificationRound))
@@ -242,6 +246,8 @@ export async function guestNutritionApi(path: string, init: RequestInit = {}) {
     return state.entries;
   if (path === "/nutrition/entries" && method === "POST") {
     const body = parseBody(init);
+    if (body.analysisId && state.deletedAnalysisIds?.includes(body.analysisId))
+      throw new Error("nutrition-analysis-deleted");
     const existing = body.analysisId && state.entries.find((item) => item.sourceAnalysisId === body.analysisId);
     if (existing) return existing;
     const entry = normalizedEntry({ ...body, sourceAnalysisId: body.analysisId });
@@ -268,8 +274,13 @@ export async function guestNutritionApi(path: string, init: RequestInit = {}) {
     return entry;
   }
   if (entryPath && method === "DELETE") {
+    const analysisId = state.entries.find((entry) => entry.id === entryPath[1])?.sourceAnalysisId;
     state.entries = state.entries.filter((entry) => entry.id !== entryPath[1]);
+    // Atomically remember the deletion even if a stale server response arrives
+    // after cleanup or the browser is offline when the meal is deleted.
+    if (analysisId) (state.deletedAnalysisIds ??= []).push(analysisId);
     save(state);
+    if (analysisId) void deletePhotoAnalysis(analysisId).catch(() => undefined);
     return null;
   }
   throw new Error(`Unsupported guest nutrition operation: ${method} ${path}`);

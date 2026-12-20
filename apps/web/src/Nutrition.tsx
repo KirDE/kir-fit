@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { getLanguage } from "./i18n";
 import { isGuest } from "./api";
-import { retainGuestThumbnail, saveGuestEstimate } from "./nutritionGuest";
+import { deletedGuestAnalysisIds, retainGuestThumbnail, saveGuestEstimate } from "./nutritionGuest";
 import {
   analyzeMeal,
   analyzeMealText,
@@ -426,6 +426,7 @@ const nutritionTotalsWithPhotoJobs = (
 function useNutritionDay(date: string) {
   const [day, setDay] = useState<NutritionDay>();
   const [jobs, setJobs] = useState<PhotoAnalysisJob[]>([]);
+  const [failedPoll, setFailedPoll] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -440,16 +441,25 @@ function useNutritionDay(date: string) {
     const refresh = async () => {
       // Read the day after the jobs so the snapshot includes entries
       // committed before the server reported completion.
-      const fetched = await photoAnalysisJobs().catch(() => []);
+      const fetched = await photoAnalysisJobs().catch(() => null);
       if (cancelled || guest !== isGuest()) return;
+      // Re-arm the timer on every failed attempt, even if the day request
+      // also fails or the first poll after an upload never returned a job.
+      setFailedPoll(fetched === null ? revision : undefined);
+      const deleted = guest ? deletedGuestAnalysisIds() : undefined;
       const nextJobs: PhotoAnalysisJob[] = [];
-      for (const job of fetched) {
+      for (const job of fetched ?? []) {
+        if (deleted?.has(job.analysisId)) {
+          void deletePhotoAnalysis(job.analysisId).catch(() => undefined);
+          continue;
+        }
         if (!guest || job.status === "processing" || !(job.result || job.analysis)) {
           nextJobs.push(job);
           continue;
         }
         const analysis = normalizeMealAnalysis(job);
         const entry = saveGuestEstimate(job, analysis);
+        if (!entry) continue;
         // A failed download or local write leaves the private thumbnail
         // intact for a retry. Never replace a manual edit with a late result.
         if (job.thumbnailUrl || entry.manuallyEdited) {
@@ -465,7 +475,10 @@ function useNutritionDay(date: string) {
       const nextDay = await nutritionDay(date);
       if (cancelled) return;
       setDay(nextDay);
-      setJobs(nextJobs.flatMap((job) => {
+      // Only a successful list response can remove pending jobs. Reconcile
+      // the previous list with local edits and deletions even during an outage.
+      setJobs((current) => (fetched === null ? current : nextJobs).flatMap((job) => {
+        if (deleted?.has(job.analysisId)) return [];
         const linked = nextDay.entries.find((entry) => entry.sourceAnalysisId === job.analysisId);
         if (linked?.manuallyEdited) return [];
         return [{
@@ -483,10 +496,10 @@ function useNutritionDay(date: string) {
   }, [date, revision]);
 
   useEffect(() => {
-    if (!jobs.some((job) => job.status === "processing")) return;
+    if (failedPoll === undefined && !jobs.some((job) => job.status === "processing")) return;
     const timer = window.setTimeout(() => load(false), 3000);
     return () => window.clearTimeout(timer);
-  }, [jobs]);
+  }, [jobs, failedPoll]);
   return { day, jobs, setJobs, loading: loading || (!error && day?.date !== date), error, load };
 }
 
@@ -1021,10 +1034,9 @@ function ConfirmDelete({ target, onCancel, onDeleted }: { target: NutritionEntry
       ? nt("processing")
       : target.title;
   return <div className="nutrition-modal confirm" role="alertdialog" aria-modal="true"><div className="nutrition-modal-panel"><h2>{nt(isPhoto ? "deletePhotoTitle" : "deleteTitle")}</h2><p>{title}</p><p>{nt(isPhoto ? "deletePhotoText" : "deleteText")}</p>{error && <p className="nutrition-alert error">{error}</p>}<div className="nutrition-confirm-actions"><button onClick={onCancel}>{nt("cancel")}</button><button className="danger-button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try {
-    if (isPhoto) {
-      if (!target.entryId || isGuest()) await deletePhotoAnalysis(target.analysisId);
-      if (target.entryId) await deleteNutritionEntry(target.entryId);
-    } else await deleteNutritionEntry(target.id);
+    if (!isPhoto) await deleteNutritionEntry(target.id);
+    else if (target.entryId) await deleteNutritionEntry(target.entryId);
+    else await deletePhotoAnalysis(target.analysisId);
     onDeleted();
   } catch { setError(nt("deleteFailed")); setBusy(false); } }}>{nt("delete")}</button></div></div></div>;
 }
