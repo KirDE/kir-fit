@@ -14,7 +14,8 @@ import path from "node:path";
 import fs from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { PrismaClient, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { prisma } from "./database.js";
 import { z } from "zod";
 import {
   generateRegistrationOptions,
@@ -39,7 +40,6 @@ import {
 import { createNutritionPhotoRouter, type AutomaticNutritionInput } from "./nutrition/photo-routes.js";
 import { PrivateFoodPhotoStore } from "./nutrition/food-image.js";
 
-const prisma = new PrismaClient();
 const app = express();
 const nutritionPhotoStore = new PrivateFoodPhotoStore();
 const secret = process.env.JWT_SECRET;

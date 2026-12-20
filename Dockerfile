@@ -19,6 +19,8 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 RUN npm ci --omit=dev && npm cache clean --force
 COPY apps/api/prisma apps/api/prisma
+COPY apps/api/prisma.config.ts apps/api/
+COPY apps/api/src/env.ts apps/api/src/database.ts apps/api/src/
 RUN npm exec -w @kir-fit/api -- prisma generate --schema prisma/schema.prisma
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/web/dist apps/web/dist

@@ -1,9 +1,9 @@
-import { PrismaClient, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../src/database.js";
 import bcrypt from "bcryptjs";
 import catalog from "./exercise-catalog.json" with { type: "json" };
 import { catalogImage } from "./catalog.js";
 
-const prisma = new PrismaClient();
 const exercises = [
   [
     "leg-press",
