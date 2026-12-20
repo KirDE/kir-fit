@@ -1,4 +1,7 @@
 import express from "express";
+import { analogueIds } from "./analogues.js";
+import { starterExerciseIds } from "./catalog.js";
+import { registerWorkoutPlanRoutes, programInclude } from "./workout-plans.js";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
@@ -33,9 +36,8 @@ import {
   type Nutrients,
   type ProteinTargetMode,
 } from "./domain.js";
-import { createNutritionPhotoRouter } from "./nutrition/photo-routes.js";
+import { createNutritionPhotoRouter, type AutomaticNutritionInput } from "./nutrition/photo-routes.js";
 import { PrivateFoodPhotoStore } from "./nutrition/food-image.js";
-import type { MealAnalysis } from "./nutrition/meal-analysis.js";
 
 const prisma = new PrismaClient();
 const app = express();
@@ -604,7 +606,7 @@ app.get(
     const uid = userId(req);
     const program = await prisma.workoutProgram.findFirst({
       where: { userId: uid, active: true },
-      include: { templates: true },
+      include: programInclude,
     });
     const last = await prisma.workoutSession.findFirst({
       where: { userId: uid, status: "completed" },
@@ -626,12 +628,15 @@ app.get(
             : [],
         )
         .slice(0, 3) || [];
+    const localDate = req.get("X-Kirfit-Local-Date");
+    const dayAnchor = localDate && /^\d{4}-\d{2}-\d{2}$/.test(localDate) && Number.isFinite(Date.parse(localDate)) ? new Date(`${localDate}T12:00:00`) : new Date();
+    const nextWorkout = program ? nextWorkoutDay(dayAnchor, program.preferredWeekdays) : null;
+    const assignment = program?.dayAssignments.find((day) => day.weekday === nextWorkout?.getDay());
+    const template = program?.templates.find((item) => item.id === assignment?.templateId) || program?.templates[0];
     res.json({
       displayName: u.displayName,
-      nextWorkout: program
-        ? nextWorkoutDay(new Date(), program.preferredWeekdays)
-        : null,
-      template: program?.templates[0] || null,
+      nextWorkout,
+      template: template ? { id: template.id, name: template.name, exerciseCount: template.exercises.length } : null,
       last: last ? sessionSummary(last) : null,
       currentWeight: weights.at(-1) ? num(weights.at(-1)!.weight) : null,
       weightChange:
@@ -643,40 +648,7 @@ app.get(
   }),
 );
 
-app.get(
-  "/api/settings/program",
-  auth,
-  asyncRoute(async (req, res) => {
-    const program = await prisma.workoutProgram.findFirstOrThrow({
-      where: { userId: userId(req), active: true },
-    });
-    res.json({ preferredWeekdays: program.preferredWeekdays });
-  }),
-);
-
-app.patch(
-  "/api/settings/program",
-  auth,
-  asyncRoute(async (req, res) => {
-    const body = z
-      .object({
-        preferredWeekdays: z
-          .array(z.number().int().min(0).max(6))
-          .min(1)
-          .max(7)
-          .refine((days) => new Set(days).size === days.length),
-      })
-      .parse(req.body);
-    const program = await prisma.workoutProgram.findFirstOrThrow({
-      where: { userId: userId(req), active: true },
-    });
-    const updated = await prisma.workoutProgram.update({
-      where: { id: program.id },
-      data: { preferredWeekdays: body.preferredWeekdays },
-    });
-    res.json({ preferredWeekdays: updated.preferredWeekdays });
-  }),
-);
+registerWorkoutPlanRoutes(app, prisma, auth, asyncRoute, userId);
 
 app.get(
   "/api/workouts/active",
@@ -722,6 +694,35 @@ app.post(
         },
       },
     });
+    const recordedExercises = {
+      exerciseId: { in: template.exercises.map((entry) => entry.exerciseId) },
+      sets: { some: {} },
+    };
+    const previousWorkout = await prisma.workoutSession.findFirst({
+      where: {
+        userId: userId(req),
+        templateId: template.id,
+        status: "completed",
+        ...(template.orderChangedAt ? { startedAt: { gte: template.orderChangedAt } } : {}),
+        exercises: { some: recordedExercises },
+      },
+      orderBy: [{ finishedAt: "desc" }, { startedAt: "desc" }, { id: "desc" }],
+      select: {
+        exercises: {
+          where: recordedExercises,
+          select: {
+            exerciseId: true,
+            sets: { orderBy: { completedAt: "asc" }, take: 1, select: { completedAt: true } },
+          },
+        },
+      },
+    });
+    const firstSetTimes = new Map(previousWorkout?.exercises.map((entry) =>
+      [entry.exerciseId, entry.sets[0]?.completedAt.getTime()] as const));
+    const firstSetTime = (id: string) => firstSetTimes.get(id) ?? Number.MAX_SAFE_INTEGER;
+    // The template order breaks ties and supplies the order for exercises not logged.
+    const orderedExercises = [...template.exercises].sort((a, b) =>
+      firstSetTime(a.exerciseId) - firstSetTime(b.exerciseId));
     const previousInputs = new Map(
       await Promise.all(
         template.exercises.map(async (templateExercise) => {
@@ -762,11 +763,11 @@ app.post(
         templateId: template.id,
         clientMutationId: body.clientMutationId,
         exercises: {
-          create: template.exercises.map((t) => {
+          create: orderedExercises.map((t, index) => {
             const previous = previousInputs.get(t.exerciseId);
             return {
               exerciseId: t.exerciseId,
-              sortOrder: t.sortOrder,
+              sortOrder: index + 1,
               plannedSets:
                 body.introWeeks && t.exercise.exerciseType === "compound"
                   ? Math.min(2, t.sets)
@@ -777,6 +778,7 @@ app.post(
               increment: t.increment,
               measurementUnit: t.measurementUnit,
               customName: t.customName,
+              notes: t.notes,
               lastWeight: previous?.weight ?? null,
               lastReps: previous?.reps ?? null,
               lastRir: previous?.rir ?? null,
@@ -797,6 +799,106 @@ app.post(
     res.status(201).json(serializeSession(session));
   }),
 );
+// Add catalogue equipment only to this active session, never to its template.
+app.post(
+  "/api/workouts/:sessionId/exercises",
+  auth,
+  asyncRoute(async (req, res) => {
+    const { exerciseId, replaceId } = z.object({
+      exerciseId: z.string().min(1).max(120),
+      replaceId: z.string().min(1).max(120).optional(),
+    }).parse(req.body);
+    const sessionId = String(req.params.sessionId);
+    const uid = userId(req);
+    const session = await prisma.$transaction(async (tx) => {
+      // Serialize additions per session: retries/concurrent clicks cannot duplicate a model.
+      const owned = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "WorkoutSession"
+        WHERE id = ${sessionId} AND "userId" = ${uid} AND status = 'active'
+        FOR UPDATE`;
+      if (!owned.length) throw Object.assign(new Error("Active workout not found"), { status: 404 });
+      const exercise = await tx.exercise.findFirstOrThrow({
+        where: { id: exerciseId, archived: false },
+        include: { machines: { where: { userId: uid, archived: false } } },
+      });
+      const existing = await tx.workoutExercise.findFirst({ where: { sessionId, exerciseId } });
+      // Lock before checking sets so a concurrent insert either wins or
+      // targets a retired row ID. Never relabel a row used by offline writes.
+      const source = replaceId ? (await tx.$queryRaw<{
+        exerciseId: string; sortOrder: number; plannedSets: number;
+        minReps: number; maxReps: number; restSeconds: number;
+      }[]>`
+        SELECT "exerciseId", "sortOrder", "plannedSets", "minReps", "maxReps", "restSeconds"
+        FROM "WorkoutExercise" WHERE id = ${replaceId} AND "sessionId" = ${sessionId}
+        FOR UPDATE`)[0] : undefined;
+      if (replaceId) {
+        if (!source || existing || !analogueIds(source.exerciseId).includes(exerciseId))
+          throw Object.assign(new Error("Cannot replace machine"), { status: 409 });
+        const removed = await tx.workoutExercise.deleteMany({
+          where: { id: replaceId, sessionId, sets: { none: {} } },
+        });
+        if (!removed.count) throw Object.assign(new Error("Machine already started"), { status: 409 });
+      }
+      if (!existing) {
+        const last = source ? null : await tx.workoutExercise.aggregate({ where: { sessionId }, _max: { sortOrder: true } });
+        const previous = await tx.workoutExercise.findFirst({
+          where: { exerciseId, session: { userId: uid, status: "completed" }, sets: { some: {} } },
+          orderBy: { session: { finishedAt: "desc" } },
+          include: { sets: { orderBy: [{ completedAt: "desc" }, { setNumber: "desc" }], take: 1 } },
+        });
+        const previousSet = previous?.sets[0];
+        await tx.workoutExercise.create({ data: {
+          sessionId, exerciseId, sortOrder: source?.sortOrder ?? (last?._max.sortOrder ?? 0) + 1,
+          plannedSets: source?.plannedSets ?? previous?.plannedSets ?? exercise.defaultSets,
+          minReps: source?.minReps ?? exercise.minReps, maxReps: source?.maxReps ?? exercise.maxReps,
+          restSeconds: source?.restSeconds ?? previous?.restSeconds ?? exercise.defaultRestSeconds,
+          increment: previous?.increment ?? exercise.defaultIncrement,
+          measurementUnit: previous?.measurementUnit ?? "kg",
+          customName: previous?.customName, notes: previous?.notes,
+          lastWeight: previousSet?.weight, lastReps: previousSet?.reps, lastRir: previousSet?.rir,
+          exerciseNameSnapshot: exercise.nameEn, machineId: exercise.machines[0]?.id,
+        } });
+      }
+      return tx.workoutSession.findUniqueOrThrow({ where: { id: sessionId }, include: sessionInclude });
+    });
+    res.json(serializeSession(session));
+  }),
+);
+// Remove only the session snapshot; its sets cascade, templates remain unchanged.
+app.delete(
+  "/api/workouts/:sessionId/exercises/:exerciseId",
+  auth,
+  asyncRoute(async (req, res) => {
+    const sessionId = String(req.params.sessionId);
+    const exerciseId = String(req.params.exerciseId);
+    const uid = userId(req);
+    const session = await prisma.$transaction(async (tx) => {
+      const owned = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "WorkoutSession"
+        WHERE id = ${sessionId} AND "userId" = ${uid} AND status = 'active'
+        FOR UPDATE`;
+      if (!owned.length) throw Object.assign(new Error("Active workout not found"), { status: 404 });
+      const onlyIfEmpty = req.query.onlyIfEmpty === "true";
+      if (onlyIfEmpty) {
+        // A set insert takes a foreign-key lock on this row. Wait for it first
+        // so the separate DELETE sees its commit in a fresh READ COMMITTED snapshot.
+        await tx.$queryRaw`
+          SELECT id FROM "WorkoutExercise"
+          WHERE id = ${exerciseId} AND "sessionId" = ${sessionId}
+          FOR UPDATE`;
+      }
+      // A retry after a lost response must return the current owned session.
+      await tx.workoutExercise.deleteMany({
+        where: {
+          id: exerciseId, sessionId,
+          ...(onlyIfEmpty && { sets: { none: {} } }),
+        },
+      });
+      return tx.workoutSession.findUniqueOrThrow({ where: { id: sessionId }, include: sessionInclude });
+    });
+    res.json(serializeSession(session));
+  }),
+);
 app.post(
   "/api/workouts/:sessionId/sets",
   auth,
@@ -811,42 +913,78 @@ app.post(
         clientMutationId: z.string().uuid(),
       })
       .parse(req.body);
-    const ex = await prisma.workoutExercise.findFirstOrThrow({
-      where: {
-        id: body.workoutExerciseId,
-        sessionId: req.params.sessionId,
-        session: { userId: userId(req), status: "active" },
-      },
-      include: { session: true },
-    });
     const weight = new Prisma.Decimal(body.weight);
-    const [set] = await prisma.$transaction([
-      prisma.workoutSet.upsert({
-        where: { clientMutationId: body.clientMutationId },
-        update: {},
-        create: {
-          workoutExerciseId: ex.id,
-          setNumber: body.setNumber,
-          weight,
-          reps: body.reps,
-          rir: body.rir,
-          clientMutationId: body.clientMutationId,
-        },
-      }),
-      prisma.workoutExercise.update({
-        where: { id: ex.id },
-        data: { lastWeight: weight, lastReps: body.reps, lastRir: body.rir },
-      }),
-      prisma.workoutTemplateExercise.update({
-        where: {
-          templateId_exerciseId: {
-            templateId: ex.session.templateId,
-            exerciseId: ex.exerciseId,
+    const rir = body.rir ?? null;
+    const saveSet = () =>
+      prisma.$transaction(async (tx) => {
+        const ex = await tx.workoutExercise.findFirstOrThrow({
+          where: {
+            id: body.workoutExerciseId,
+            sessionId: req.params.sessionId,
+            session: { userId: userId(req), status: "active" },
           },
-        },
-        data: { lastWeight: weight, lastReps: body.reps, lastRir: body.rir },
-      }),
-    ]);
+          include: { session: true },
+        });
+        const existing =
+          (await tx.workoutSet.findUnique({
+            where: { clientMutationId: body.clientMutationId },
+          })) ??
+          (await tx.workoutSet.findUnique({
+            where: {
+              workoutExerciseId_setNumber: {
+                workoutExerciseId: ex.id,
+                setNumber: body.setNumber,
+              },
+            },
+          }));
+        if (existing) {
+          if (
+            existing.workoutExerciseId !== ex.id ||
+            existing.setNumber !== body.setNumber ||
+            !existing.weight.equals(weight) ||
+            existing.reps !== body.reps ||
+            (existing.rir ?? null) !== rir
+          ) {
+            throw Object.assign(
+              new Error("A set with different values already exists for this set number or mutation ID"),
+              { status: 409 },
+            );
+          }
+          // Keep the original mutation ID and avoid replaying old last-set values.
+          return existing;
+        }
+        const set = await tx.workoutSet.create({
+          data: {
+            workoutExerciseId: ex.id,
+            setNumber: body.setNumber,
+            weight,
+            reps: body.reps,
+            rir,
+            clientMutationId: body.clientMutationId,
+          },
+        });
+        await tx.workoutExercise.update({
+          where: { id: ex.id },
+          data: { lastWeight: weight, lastReps: body.reps, lastRir: rir },
+        });
+        await tx.workoutTemplateExercise.updateMany({
+          where: { templateId: ex.session.templateId, exerciseId: ex.exerciseId },
+          data: { lastWeight: weight, lastReps: body.reps, lastRir: rir },
+        });
+        return set;
+      });
+    let set;
+    try {
+      set = await saveSet();
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== "P2002"
+      ) throw error;
+      // A concurrent insert can win either unique key. PostgreSQL aborts the
+      // failed transaction, so reconcile in a fresh transaction with auth checks.
+      set = await saveSet();
+    }
     res.status(201).json({ ...set, weight: num(set.weight) });
   }),
 );
@@ -865,6 +1003,12 @@ app.patch(
           .trim()
           .max(80)
           .transform((value) => value || null),
+        notes: z
+          .string()
+          .trim()
+          .max(1000)
+          .transform((value) => value || null)
+          .optional(),
       })
       .parse(req.body);
     const exercise = await prisma.workoutExercise.findFirstOrThrow({
@@ -880,19 +1024,15 @@ app.patch(
         where: { id: exercise.id },
         data: body,
       }),
-      prisma.workoutTemplateExercise.update({
-        where: {
-          templateId_exerciseId: {
-            templateId: exercise.session.templateId,
-            exerciseId: exercise.exerciseId,
-          },
-        },
+      prisma.workoutTemplateExercise.updateMany({
+        where: { templateId: exercise.session.templateId, exerciseId: exercise.exerciseId },
         data: {
           sets: body.plannedSets,
           restSeconds: body.restSeconds,
           increment: new Prisma.Decimal(body.increment),
           measurementUnit: body.measurementUnit,
           customName: body.customName,
+          ...(body.notes === undefined ? {} : { notes: body.notes }),
         },
       }),
     ]);
@@ -1055,6 +1195,18 @@ app.get(
   }),
 );
 app.get(
+  "/api/exercises/history",
+  auth,
+  asyncRoute(async (req, res) => {
+    const rows = await prisma.exercise.findMany({
+      where: { workoutExercises: { some: { session: { userId: userId(req), status: "completed" }, sets: { some: {} } } } },
+      include: { images: { orderBy: { sortOrder: "asc" } } },
+      orderBy: { nameEn: "asc" },
+    });
+    res.json(rows.map(serializeExercise));
+  }),
+);
+app.get(
   "/api/exercises/:id/progress",
   auth,
   asyncRoute(async (req, res) => {
@@ -1062,6 +1214,7 @@ app.get(
       where: {
         exerciseId: req.params.id,
         session: { userId: userId(req), status: "completed" },
+        sets: { some: {} },
       },
       orderBy: { session: { finishedAt: "asc" } },
       include: { sets: true, session: true, exercise: true },
@@ -1127,141 +1280,112 @@ app.post(
   auth,
   asyncRoute(async (req, res) => {
     const body = createEntrySchema.parse(req.body);
-    const occurredAt = new Date(body.occurredAt);
-    validateNutritionDate(occurredAt);
-    const full = sumNutrients(body.items);
-    const scaled = scaleNutrients(full, body.consumedPercent);
-    const photoManifest = body.analysisId
-      ? await nutritionPhotoStore.requireOwned(body.analysisId, userId(req))
-      : null;
-    if (photoManifest) {
-      const existingPhoto = await prisma.nutritionPhoto.findUnique({
-        where: { storageKey: photoManifest.analysisId },
-        select: { entryId: true },
-      });
-      if (existingPhoto) {
-        const existingEntry = await prisma.nutritionEntry.findFirstOrThrow({
-          where: { id: existingPhoto.entryId, userId: userId(req) },
-        });
-        const updatedEntry = await prisma.$transaction(async (tx) => {
-          await tx.nutritionItem.deleteMany({ where: { entryId: existingEntry.id } });
-          return tx.nutritionEntry.update({
-            where: { id: existingEntry.id },
-            data: {
-              occurredAt,
-              mealType: body.mealType,
-              title: body.title,
-              consumedPercent: decimal(body.consumedPercent),
-              ...nutrientDatabaseFields(full, "full"),
-              ...nutrientDatabaseFields(scaled),
-              items: {
-                create: body.items.map((item, sortOrder) => ({
-                  name: item.name,
-                  amountGrams: item.amountGrams == null ? null : decimal(item.amountGrams),
-                  ...nutrientDatabaseFields(item),
-                  sortOrder,
-                })),
-              },
-            },
-            include: nutritionEntryInclude,
-          });
-        });
-        return res.json(serializeNutritionEntry(updatedEntry));
-      }
-    }
-    if (photoManifest?.status === "processing")
-      throw Object.assign(new Error("nutrition_analysis_still_processing"), {
-        status: 409,
-      });
-    if (photoManifest?.status === "completed" && !photoManifest.result)
-      throw Object.assign(new Error("nutrition_analysis_result_missing"), {
-        status: 409,
-      });
-    const thumbnailBytes = photoManifest?.thumbnailFile
-      ? await nutritionPhotoStore.thumbnail(photoManifest.analysisId, userId(req))
-      : null;
-    const analysisResult = photoManifest?.result as any;
-    const providerMetadata = photoManifest?.providerMetadata as any;
-    const entry = await prisma.nutritionEntry.create({
-      data: {
-        userId: userId(req),
-        occurredAt,
-        mealType: body.mealType,
-        title: body.title,
-        consumedPercent: decimal(body.consumedPercent),
-        ...nutrientDatabaseFields(full, "full"),
-        ...nutrientDatabaseFields(scaled),
-        items: {
-          create: body.items.map((item, index) => ({
-            name: item.name,
-            amountGrams:
-              item.amountGrams === undefined || item.amountGrams === null
-                ? null
-                : decimal(item.amountGrams),
-            ...nutrientDatabaseFields(item),
-            sortOrder: index,
-          })),
-        },
-        photo: photoManifest
-          ? {
-              create: {
-                storageKey: photoManifest.analysisId,
-                thumbnailStorageKey: thumbnailBytes
-                  ? photoManifest.analysisId
-                  : null,
-                mimeType: "image/jpeg",
-                sizeBytes: thumbnailBytes?.byteLength ?? 0,
-                sha256: thumbnailBytes
-                  ? createHash("sha256").update(thumbnailBytes).digest("hex")
-                  : null,
-                originalDeletedAt: new Date(),
-              },
-            }
-          : undefined,
-        analysis: photoManifest
-          ? {
-              create: {
-                state: photoManifest.status,
-                provider: providerMetadata?.provider ?? null,
-                model: providerMetadata?.model ?? null,
-                schemaVersion: providerMetadata?.schemaVersion ?? null,
-                assumptions: analysisResult?.assumptions ?? undefined,
-                uncertainty: analysisResult
-                  ? {
-                      overallConfidence: analysisResult.overallConfidence,
-                      alternatives: analysisResult.alternatives ?? [],
-                      totals: analysisResult.totals ?? null,
-                    }
-                  : undefined,
-                analyzedAt:
-                  photoManifest.status === "completed" ? new Date() : null,
-                clarifications: analysisResult?.clarificationQuestions?.length
-                  ? {
-                      create: analysisResult.clarificationQuestions.map(
-                        (question: any) => ({
-                          questionKey: question.id,
-                          question: question.question,
-                          options: question.options ?? [],
-                          required: question.required ?? true,
-                        }),
-                      ),
-                    }
-                  : undefined,
-              },
-            }
-          : undefined,
-      },
-      include: nutritionEntryInclude,
-    });
-    if (photoManifest) {
-      await nutritionPhotoStore.update(photoManifest.analysisId, userId(req), {
-        expiresAt: new Date("9999-12-31T23:59:59.999Z").toISOString(),
-        finalizedAt: new Date().toISOString(),
-      });
-    }
-    res.status(201).json(serializeNutritionEntry(entry));
+    const uid = userId(req);
+    const save = () => createOrEditNutritionEntry(uid, body);
+    const { entry, created } = body.analysisId
+      ? await nutritionPhotoStore.exclusive(body.analysisId, save)
+      : await save();
+    res.status(created ? 201 : 200).json(serializeNutritionEntry(entry));
   }),
 );
+
+async function createOrEditNutritionEntry(uid: string, body: z.infer<typeof createEntrySchema>) {
+  const occurredAt = new Date(body.occurredAt);
+  validateNutritionDate(occurredAt);
+  const full = sumNutrients(body.items);
+  const scaled = scaleNutrients(full, body.consumedPercent);
+  const photoManifest = body.analysisId
+    ? await nutritionPhotoStore.requireOwned(body.analysisId, uid)
+    : null;
+  if (photoManifest) {
+    // Older clients POST their edits using the analysis ID instead of PATCHing the entry.
+    const linked = await prisma.nutritionPhoto.findUnique({
+      where: { storageKey: photoManifest.analysisId },
+      select: { entryId: true },
+    });
+    if (linked) {
+      const entry = await editNutritionEntry(uid, linked.entryId, {
+        ...body,
+        occurredAt: photoManifest.occurredOn ? undefined : body.occurredAt,
+      });
+      return { entry, created: false };
+    }
+  }
+  if (photoManifest?.status === "processing")
+    throw Object.assign(new Error("nutrition_analysis_still_processing"), {
+      status: 409,
+    });
+  if (photoManifest?.status === "completed" && !photoManifest.result)
+    throw Object.assign(new Error("nutrition_analysis_result_missing"), {
+      status: 409,
+    });
+  const thumbnailBytes = photoManifest?.thumbnailFile
+    ? await nutritionPhotoStore.thumbnail(photoManifest.analysisId, uid)
+    : null;
+  const analysisResult = photoManifest?.result as any;
+  const providerMetadata = photoManifest?.providerMetadata as any;
+  const entry = await prisma.nutritionEntry.create({
+    data: {
+      userId: uid,
+      occurredAt,
+      mealType: body.mealType,
+      title: body.title,
+      consumedPercent: decimal(body.consumedPercent),
+      ...nutrientDatabaseFields(full, "full"),
+      ...nutrientDatabaseFields(scaled),
+      items: {
+        create: body.items.map((item, index) => ({
+          name: item.name,
+          amountGrams:
+            item.amountGrams === undefined || item.amountGrams === null
+              ? null
+              : decimal(item.amountGrams),
+          ...nutrientDatabaseFields(item),
+          sortOrder: index,
+        })),
+      },
+      photo: photoManifest
+        ? {
+            create: {
+              storageKey: photoManifest.analysisId,
+              thumbnailStorageKey: thumbnailBytes
+                ? photoManifest.analysisId
+                : null,
+              mimeType: "image/jpeg",
+              sizeBytes: thumbnailBytes?.byteLength ?? 0,
+              sha256: thumbnailBytes
+                ? createHash("sha256").update(thumbnailBytes).digest("hex")
+                : null,
+              originalDeletedAt: new Date(),
+            },
+          }
+        : undefined,
+      analysis: photoManifest
+        ? {
+            create: {
+              state: photoManifest.status,
+              provider: providerMetadata?.provider ?? null,
+              model: providerMetadata?.model ?? null,
+              schemaVersion: providerMetadata?.schemaVersion ?? null,
+              assumptions: analysisResult?.assumptions ?? undefined,
+              uncertainty: analysisResult
+                ? {
+                    overallConfidence: analysisResult.overallConfidence,
+                    alternatives: analysisResult.alternatives ?? [],
+                    totals: analysisResult.totals ?? null,
+                  }
+                : undefined,
+              analyzedAt:
+                photoManifest.status === "completed" ? new Date() : null,
+            },
+          }
+        : undefined,
+    },
+    include: nutritionEntryInclude,
+  });
+  if (photoManifest) await nutritionPhotoStore.finalize(photoManifest.analysisId, uid, entry.id);
+  return { entry, created: true };
+}
 
 app.get(
   "/api/nutrition/entries/:id",
@@ -1282,51 +1406,71 @@ app.patch(
     const body = entryFieldsSchema.partial().strict()
       .refine((value) => Object.keys(value).length > 0, "empty_entry_patch")
       .parse(req.body);
-    const existing = await prisma.nutritionEntry.findFirstOrThrow({
-      where: { id: req.params.id, userId: userId(req) },
-      include: { items: true },
+    const uid = userId(req);
+    const { id } = req.params;
+    const photo = await prisma.nutritionPhoto.findUnique({
+      where: { entryId: id, entry: { userId: uid } },
+      select: { storageKey: true },
     });
-    const occurredAt = body.occurredAt
-      ? new Date(body.occurredAt)
-      : existing.occurredAt;
-    validateNutritionDate(occurredAt);
-    const items = body.items ?? existing.items.map(serializeNutritionItem);
-    const full = sumNutrients(items);
-    const consumedPercent = body.consumedPercent ?? num(existing.consumedPercent);
-    const scaled = scaleNutrients(full, consumedPercent);
-    const entry = await prisma.$transaction(async (tx) => {
-      if (body.items) {
-        await tx.nutritionItem.deleteMany({ where: { entryId: existing.id } });
-      }
-      return tx.nutritionEntry.update({
-        where: { id: existing.id, userId: userId(req) },
-        data: {
-          occurredAt,
-          mealType: body.mealType,
-          title: body.title,
-          consumedPercent: decimal(consumedPercent),
-          ...nutrientDatabaseFields(full, "full"),
-          ...nutrientDatabaseFields(scaled),
-          items: body.items
-            ? {
-                create: body.items.map((item, index) => ({
-                  name: item.name,
-                  amountGrams:
-                    item.amountGrams === undefined || item.amountGrams === null
-                      ? null
-                      : decimal(item.amountGrams),
-                  ...nutrientDatabaseFields(item),
-                  sortOrder: index,
-                })),
-              }
-            : undefined,
-        },
-        include: nutritionEntryInclude,
-      });
-    });
+    const edit = () => editNutritionEntry(uid, id, body);
+    const entry = photo ? await nutritionPhotoStore.exclusive(photo.storageKey, edit) : await edit();
     res.json(serializeNutritionEntry(entry));
   }),
 );
+
+async function editNutritionEntry(
+  uid: string,
+  id: string,
+  body: Partial<z.infer<typeof entryFieldsSchema>>,
+) {
+  const existing = await prisma.nutritionEntry.findFirstOrThrow({
+    where: { id, userId: uid },
+    include: { items: true, photo: true },
+  });
+  const occurredAt = body.occurredAt
+    ? new Date(body.occurredAt)
+    : existing.occurredAt;
+  validateNutritionDate(occurredAt);
+  const items = body.items ?? existing.items.map(serializeNutritionItem);
+  const full = sumNutrients(items);
+  const consumedPercent = body.consumedPercent ?? num(existing.consumedPercent);
+  const scaled = scaleNutrients(full, consumedPercent);
+  const entry = await prisma.$transaction(async (tx) => {
+    if (existing.photo) {
+      await tx.nutritionClarification.deleteMany({ where: { analysis: { entryId: id } } });
+    }
+    if (body.items) {
+      await tx.nutritionItem.deleteMany({ where: { entryId: existing.id } });
+    }
+    return tx.nutritionEntry.update({
+      where: { id: existing.id, userId: uid },
+      data: {
+        occurredAt,
+        mealType: body.mealType,
+        title: body.title,
+        consumedPercent: decimal(consumedPercent),
+        ...nutrientDatabaseFields(full, "full"),
+        ...nutrientDatabaseFields(scaled),
+        items: body.items
+          ? {
+              create: body.items.map((item, index) => ({
+                name: item.name,
+                amountGrams:
+                  item.amountGrams === undefined || item.amountGrams === null
+                    ? null
+                    : decimal(item.amountGrams),
+                ...nutrientDatabaseFields(item),
+                sortOrder: index,
+              })),
+            }
+          : undefined,
+      },
+      include: nutritionEntryInclude,
+    });
+  });
+  if (existing.photo) await nutritionPhotoStore.finalize(existing.photo.storageKey, uid, id);
+  return entry;
+}
 
 app.delete(
   "/api/nutrition/entries/:id",
@@ -1689,18 +1833,18 @@ function serializeNutritionItem(item: any) {
   };
 }
 
-export async function persistAutomaticNutritionEntry(input: {
-  ownerId: string;
-  analysisId: string;
-  entryId?: string;
-  createdAt: string;
-  analysis: MealAnalysis;
-  metadata: Record<string, unknown>;
-  thumbnail: () => Promise<Buffer>;
-}) {
+function analysisDate(input: AutomaticNutritionInput) {
+  const created = new Date(input.createdAt);
+  const timezone = input.timezone || "UTC";
+  if (!input.occurredOn || localDateKey(created, timezone) === input.occurredOn) return created;
+  // Anchor backdated meals well inside the selected local day, including DST changes.
+  return new Date(localDateToUtc(input.occurredOn, timezone).getTime() + 12 * 60 * 60_000);
+}
+
+export async function persistAutomaticNutritionEntry(input: AutomaticNutritionInput) {
   if (input.ownerId.startsWith("guest-")) return undefined;
   const items = input.analysis.foods.map((food) => ({
-    name: food.name,
+    name: food.name.slice(0, 120),
     amountGrams: food.portion.estimatedGrams,
     calories: food.calories.estimate,
     proteinGrams: food.proteinGrams.estimate,
@@ -1713,7 +1857,7 @@ export async function persistAutomaticNutritionEntry(input: {
     questionKey: question.id,
     question: question.question,
     options: question.options,
-    required: question.required,
+    required: false,
   }));
   const analysisFields = {
     state: "completed",
@@ -1728,79 +1872,55 @@ export async function persistAutomaticNutritionEntry(input: {
     },
     analyzedAt: new Date(),
   };
+  const fields = {
+    title: input.analysis.summary.slice(0, 160),
+    ...nutrientDatabaseFields(full, "full"),
+    items: {
+      create: items.map((item, sortOrder) => ({
+        name: item.name, amountGrams: decimal(item.amountGrams),
+        ...nutrientDatabaseFields(item), sortOrder,
+      })),
+    },
+  };
   const linkedPhoto = await prisma.nutritionPhoto.findUnique({
-    where: { storageKey: input.analysisId },
-    select: { entryId: true },
+    where: { storageKey: input.analysisId, entry: { userId: input.ownerId } },
+    select: { entry: { select: { id: true, consumedPercent: true } } },
   });
-  const existingId = input.entryId || linkedPhoto?.entryId;
-  if (existingId) {
-    const existing = await prisma.nutritionEntry.findFirstOrThrow({
-      where: { id: existingId, userId: input.ownerId },
-    });
-    const consumedPercent = num(existing.consumedPercent);
-    const scaled = scaleNutrients(full, consumedPercent);
-    await prisma.$transaction(async (tx) => {
-      await tx.nutritionItem.deleteMany({ where: { entryId: existing.id } });
-      await tx.nutritionClarification.deleteMany({
-        where: { analysis: { entryId: existing.id } },
-      });
-      await tx.nutritionEntry.update({
-        where: { id: existing.id },
-        data: {
-          title: input.analysis.summary,
-          ...nutrientDatabaseFields(full, "full"),
-          ...nutrientDatabaseFields(scaled),
-          items: {
-            create: items.map((item, sortOrder) => ({
-              ...item,
-              amountGrams: decimal(item.amountGrams),
-              ...nutrientDatabaseFields(item),
-              sortOrder,
-            })),
-          },
-          analysis: {
-            upsert: {
-              create: {
-                ...analysisFields,
-                clarifications: { create: questions },
-              },
-              update: {
-                ...analysisFields,
-                clarifications: { create: questions },
-              },
-            },
-          },
+  if (linkedPhoto) {
+    const { id, consumedPercent } = linkedPhoto.entry;
+    // A replay of the first estimate must never reset a refined or edited meal.
+    if (!input.metadata.clarificationRound) return id;
+    await prisma.nutritionEntry.update({
+      where: { id, userId: input.ownerId },
+      data: {
+        ...fields,
+        ...nutrientDatabaseFields(scaleNutrients(full, num(consumedPercent))),
+        items: { deleteMany: {}, ...fields.items },
+        analysis: {
+          update: { ...analysisFields, clarifications: { deleteMany: {} } },
         },
-      });
+      },
     });
-    return existing.id;
+    return id;
   }
+  if (input.entryId) throw new Error("nutrition_entry_no_longer_linked");
 
-  const thumbnailBytes = await input.thumbnail();
+  const thumbnailBytes = await input.thumbnail?.();
   const entry = await prisma.nutritionEntry.create({
     data: {
       userId: input.ownerId,
-      occurredAt: new Date(input.createdAt),
+      occurredAt: analysisDate(input),
       mealType: "snack",
-      title: input.analysis.summary,
+      ...fields,
       consumedPercent: decimal(100),
-      ...nutrientDatabaseFields(full, "full"),
       ...nutrientDatabaseFields(full),
-      items: {
-        create: items.map((item, sortOrder) => ({
-          ...item,
-          amountGrams: decimal(item.amountGrams),
-          ...nutrientDatabaseFields(item),
-          sortOrder,
-        })),
-      },
       photo: {
         create: {
           storageKey: input.analysisId,
-          thumbnailStorageKey: input.analysisId,
+          thumbnailStorageKey: thumbnailBytes ? input.analysisId : null,
           mimeType: "image/jpeg",
-          sizeBytes: thumbnailBytes.byteLength,
-          sha256: createHash("sha256").update(thumbnailBytes).digest("hex"),
+          sizeBytes: thumbnailBytes?.byteLength ?? 0,
+          sha256: thumbnailBytes ? createHash("sha256").update(thumbnailBytes).digest("hex") : null,
           originalDeletedAt: new Date(),
         },
       },
@@ -1929,7 +2049,7 @@ async function consumePasskeyChallenge(id: string, purpose: string) {
 }
 async function provisionStarterProgram(uid: string) {
   const exercises = await prisma.exercise.findMany({
-    where: { archived: false },
+    where: { archived: false, id: { in: starterExerciseIds } },
     orderBy: { createdAt: "asc" },
   });
   const program = await prisma.workoutProgram.create({
@@ -1940,10 +2060,10 @@ async function provisionStarterProgram(uid: string) {
       preferredWeekdays: [3, 5, 0],
     },
   });
-  await prisma.workoutTemplate.create({
+  const template = await prisma.workoutTemplate.create({
     data: {
       programId: program.id,
-      name: "Full Body",
+      name: "Default",
       exercises: {
         create: exercises.map((e, i) => ({
           exerciseId: e.id,
@@ -1957,4 +2077,5 @@ async function provisionStarterProgram(uid: string) {
       },
     },
   });
+  await prisma.workoutDayAssignment.createMany({ data: [3, 5, 0].map((weekday) => ({ programId: program.id, weekday, templateId: template.id })) });
 }

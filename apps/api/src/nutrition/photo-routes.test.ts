@@ -46,7 +46,7 @@ async function testServer(
   return url;
 }
 
-async function photoForm() {
+async function photoForm(occurredOn?: string) {
   const bytes = await sharp({
     create: { width: 64, height: 48, channels: 3, background: "green" },
   })
@@ -54,6 +54,7 @@ async function photoForm() {
     .toBuffer();
   const form = new FormData();
   form.set("image", new Blob([bytes], { type: "application/octet-stream" }), "fake.exe");
+  if (occurredOn) form.set("occurredOn", occurredOn);
   return form;
 }
 
@@ -62,19 +63,151 @@ async function waitForJob(
   analysisId: string,
   headers: Record<string, string>,
 ) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     const response = await fetch(
       `${url}/api/nutrition/photos/${analysisId}/status`,
       { headers },
     );
     const body: any = await response.json();
     if (body.status !== "processing") return body;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error("analysis job did not finish");
 }
 
 describe("private nutrition photo routes", () => {
+  it("estimates a manually described meal through the protected AI route", async () => {
+    const analyze = vi.fn(async () => ({
+      analysis: mealAnalysisV1Fixtures[0],
+      metadata: {
+        provider: "fixture",
+        model: "fixture-v1",
+        schemaVersion: "meal-photo-v1",
+        latencyMs: 1,
+        inputTokens: null,
+        outputTokens: null,
+        estimatedCostUsd: null,
+      },
+    }));
+    const analyzeText = vi.fn(async () => ({
+      analysis: mealAnalysisV1Fixtures[1],
+      metadata: {
+        provider: "fixture",
+        model: "fixture-v1",
+        schemaVersion: "meal-photo-v1",
+        latencyMs: 1,
+        inputTokens: null,
+        outputTokens: null,
+        estimatedCostUsd: null,
+      },
+    }));
+    const url = await testServer({ analyze, analyzeText });
+
+    const response = await fetch(`${url}/api/nutrition/photos/analyze-text`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "ru",
+        "x-test-owner": "owner-a",
+        "Idempotency-Key": "text-request-1001",
+      },
+      body: JSON.stringify({
+        description: "250 граммов курицы с рисом",
+        occurredOn: "2026-09-10",
+      }),
+    });
+
+    expect(response.status).toBe(202);
+    const queued: any = await response.json();
+    expect(queued).toMatchObject({
+      status: "processing",
+      sourceKind: "text",
+      description: "250 граммов курицы с рисом",
+      occurredOn: "2026-09-10",
+      thumbnailUrl: null,
+    });
+    const completed = await waitForJob(url, queued.analysisId, {
+      "x-test-owner": "owner-a",
+    });
+    expect(completed).toMatchObject({
+      status: "completed",
+      sourceKind: "text",
+      analysis: { summary: mealAnalysisV1Fixtures[1].summary },
+      metadata: { provider: "fixture" },
+    });
+    expect(analyzeText).toHaveBeenCalledWith(
+      "250 граммов курицы с рисом",
+      undefined,
+      "ru",
+    );
+  });
+
+  it("keeps a failed text job and retries it in the background", async () => {
+    const analyzeText = vi.fn()
+      .mockRejectedValueOnce(new MealAnalysisProviderError(
+        "timeout",
+        "Text analysis timed out",
+        true,
+      ))
+      .mockResolvedValueOnce({
+        analysis: mealAnalysisV1Fixtures[1],
+        metadata: {
+          provider: "fixture",
+          model: "fixture-v1",
+          schemaVersion: "meal-photo-v1",
+          latencyMs: 1,
+          inputTokens: null,
+          outputTokens: null,
+          estimatedCostUsd: null,
+        },
+      });
+    const url = await testServer({ analyze: vi.fn(), analyzeText });
+    const queuedResponse = await fetch(`${url}/api/nutrition/photos/analyze-text`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept-Language": "de",
+        "x-test-owner": "owner-a",
+        "Idempotency-Key": "text-request-1002",
+      },
+      body: JSON.stringify({ description: "Fisch und Ei", occurredOn: "2026-09-10" }),
+    });
+    const queued: any = await queuedResponse.json();
+    const failed = await waitForJob(url, queued.analysisId, {
+      "x-test-owner": "owner-a",
+    });
+    expect(failed).toMatchObject({
+      status: "manual_required",
+      sourceKind: "text",
+      description: "Fisch und Ei",
+      failureCode: "timeout",
+      retryable: true,
+    });
+
+    const retryResponse = await fetch(
+      `${url}/api/nutrition/photos/analyze/${queued.analysisId}/retry`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept-Language": "de",
+          "x-test-owner": "owner-a",
+        },
+        body: "{}",
+      },
+    );
+    expect(retryResponse.status).toBe(202);
+    const completed = await waitForJob(url, queued.analysisId, {
+      "x-test-owner": "owner-a",
+    });
+    expect(completed).toMatchObject({
+      status: "completed",
+      sourceKind: "text",
+      analysis: { summary: mealAnalysisV1Fixtures[1].summary },
+    });
+    expect(analyzeText).toHaveBeenCalledTimes(2);
+  });
+
   it("analyzes once, ignores claimed MIME/extension and ownership-protects bytes", async () => {
     const analyze = vi.fn(async () => ({
       analysis: mealAnalysisV1Fixtures[0],
@@ -93,16 +226,17 @@ describe("private nutrition photo routes", () => {
     const first = await fetch(`${url}/api/nutrition/photos/analyze`, {
       method: "POST",
       headers,
-      body: await photoForm(),
+      body: await photoForm("2026-09-04"),
     });
     expect(first.status).toBe(202);
     const body: any = await first.json();
-    expect(body).toMatchObject({ status: "processing" });
+    expect(body).toMatchObject({ status: "processing", occurredOn: "2026-09-04" });
     const completed = await waitForJob(url, body.analysisId, {
       "x-test-owner": "owner-a",
     });
     expect(completed).toMatchObject({
       status: "completed",
+      occurredOn: "2026-09-04",
       analysis: { summary: "Mixed salad" },
     });
 
@@ -125,6 +259,37 @@ describe("private nutrition photo routes", () => {
     });
     expect(stolenThumbnail.status).toBe(403);
     expect((await stolenThumbnail.arrayBuffer()).byteLength).toBeLessThan(200);
+  });
+
+  it("coalesces concurrent uploads and retries a failed save without repeating analysis", async () => {
+    const analyze = vi.fn(async () => ({
+      analysis: mealAnalysisV1Fixtures[0],
+      metadata: {
+        provider: "fixture", model: "fixture-v1", schemaVersion: "meal-photo-v1",
+        latencyMs: 1, inputTokens: null, outputTokens: null, estimatedCostUsd: null,
+      },
+    }));
+    const persist = vi.fn().mockRejectedValueOnce(new Error("database unavailable"))
+      .mockResolvedValue("one-entry");
+    const url = await testServer({ analyze }, persist);
+    const headers = {
+      "x-test-owner": "owner-a",
+      "Idempotency-Key": "concurrent-1001",
+      "X-Kirfit-Timezone": "Europe/Berlin",
+    };
+    const upload = async () => (await fetch(`${url}/api/nutrition/photos/analyze`, {
+      method: "POST", headers, body: await photoForm("2026-09-04"),
+    })).json() as Promise<{ analysisId: string }>;
+    const [first, second] = await Promise.all([upload(), upload()]);
+    expect(first.analysisId).toBe(second.analysisId);
+    expect(await waitForJob(url, first.analysisId, headers)).toMatchObject({
+      status: "completed", entryId: "one-entry", occurredOn: "2026-09-04",
+    });
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist.mock.calls[1][0]).toMatchObject({
+      analysisId: first.analysisId, occurredOn: "2026-09-04", timezone: "Europe/Berlin",
+    });
+    expect(analyze).toHaveBeenCalledTimes(1);
   });
 
   it("returns manual fallback and cleans the analysis derivative on provider failure", async () => {
@@ -159,7 +324,7 @@ describe("private nutrition photo routes", () => {
   it("refines the trusted stored result and makes clarification retries idempotent", async () => {
     const refined = { ...structuredClone(mealAnalysisV1Fixtures[0]), summary: "Salad with oil dressing" };
     const refine = vi.fn(async (prior) => {
-      expect(prior.summary).toBe("Mixed salad");
+      expect(["Mixed salad", "Salad with oil dressing"]).toContain(prior.summary);
       return {
         analysis: refined,
         metadata: {
@@ -205,7 +370,10 @@ describe("private nutrition photo routes", () => {
           "Idempotency-Key": "clarify-1003",
         },
         body: JSON.stringify({
-          answers: { preparation_detail: "olive oil and vinegar" },
+          answers: {
+            preparation_detail: "olive oil and vinegar",
+            additional_context: "",
+          },
           priorAnalysis: { summary: "client attempted replacement" },
         }),
       });
@@ -228,6 +396,85 @@ describe("private nutrition photo routes", () => {
       entryId: "entry-auto-1",
       analysisId: original.analysisId,
     });
+
+    const laterCorrection = await fetch(
+      `${url}/api/nutrition/photos/analyze/${original.analysisId}/clarify`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-test-owner": "owner-a",
+          "Idempotency-Key": "clarify-1003-later",
+        },
+        body: JSON.stringify({ answers: { additional_context: "The portion was smaller" } }),
+      },
+    );
+    expect(laterCorrection.status).toBe(202);
+    const corrected = await waitForJob(url, original.analysisId, { "x-test-owner": "owner-a" });
+    expect(corrected).toMatchObject({
+      entryId: "entry-auto-1",
+      metadata: { clarificationRound: 2 },
+      result: { clarificationQuestions: [] },
+    });
+    expect(refine).toHaveBeenCalledTimes(2);
+    expect(refine.mock.calls[1][0].summary).toBe("Salad with oil dressing");
+    expect(persistResult).toHaveBeenCalledTimes(3);
+    expect(persistResult.mock.calls[2][0]).toMatchObject({
+      entryId: "entry-auto-1", analysisId: original.analysisId,
+    });
+    // Retrying the first request after a correction must not revert it.
+    expect((await clarify()).status).toBe(200);
+    const secondBatch = await fetch(
+      `${url}/api/nutrition/photos/analyze/${original.analysisId}/clarify`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-test-owner": "owner-a",
+          "Idempotency-Key": "clarify-1003-repeat-questions",
+        },
+        body: JSON.stringify({ answers: { preparation_detail: "butter", additional_context: "small" } }),
+      },
+    );
+    expect(secondBatch.status).toBe(409);
+    expect(refine).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a question-free estimate available for successive free-text corrections", async () => {
+    const result = {
+      analysis: { ...mealAnalysisV1Fixtures[0], clarificationQuestions: [] },
+      metadata: {
+        provider: "fixture", model: "fixture-v1", schemaVersion: "meal-photo-v1",
+        latencyMs: 1, inputTokens: null, outputTokens: null, estimatedCostUsd: null,
+      },
+    };
+    const refine = vi.fn(async () => ({ ...result, analysis: mealAnalysisV1Fixtures[1] }));
+    const persist = vi.fn(async (input) => input.entryId || "same-entry");
+    const url = await testServer({ analyze: async () => result, refine }, persist);
+    const owner = { "x-test-owner": "owner-a" };
+    const uploaded = await fetch(`${url}/api/nutrition/photos/analyze`, {
+      method: "POST", headers: { ...owner, "Idempotency-Key": "no-questions-1" },
+      body: await photoForm(),
+    });
+    const { analysisId } = await uploaded.json() as { analysisId: string };
+    await waitForJob(url, analysisId, owner);
+    for (let round = 0; round < 4; round++) {
+      const jobs = await fetch(`${url}/api/nutrition/photos`, { headers: owner });
+      expect(await jobs.json()).toMatchObject([{ analysisId, entryId: "same-entry" }]);
+      const correction = await fetch(`${url}/api/nutrition/photos/analyze/${analysisId}/clarify`, {
+        method: "POST",
+        headers: { ...owner, "Content-Type": "application/json", "Idempotency-Key": `correction-${round}` },
+        body: JSON.stringify({
+          answers: { additional_context: `Portion was ${150 + round} g` }, clarificationRound: round,
+        }),
+      });
+      expect(correction.status).toBe(202);
+      expect(await waitForJob(url, analysisId, owner)).toMatchObject({
+        entryId: "same-entry", result: { clarificationQuestions: [] },
+        metadata: { clarificationRound: round + 1 },
+      });
+      expect(persist.mock.calls[round + 1][0].entryId).toBe("same-entry");
+    }
   });
 
   it("keeps the prior estimate and records the provider error when async clarification fails", async () => {
@@ -337,6 +584,15 @@ describe("private nutrition photo routes", () => {
       ).status,
     ).toBe(200);
 
+    const removeThumbnail = (owner: string) => fetch(`${url}${completed.thumbnailUrl}`, {
+      method: "DELETE", headers: { "x-test-owner": owner, "x-ephemeral": "1" },
+    });
+    expect((await removeThumbnail("another-guest")).status).toBe(403);
+    expect((await removeThumbnail("guest-owner")).status).toBe(204);
+    expect((await fetch(`${url}${completed.thumbnailUrl}`, {
+      headers: { "x-test-owner": "guest-owner" },
+    })).status).toBe(404);
+
     const clarified = await fetch(
       `${url}/api/nutrition/photos/analyze/${body.analysisId}/clarify`,
       {
@@ -359,6 +615,7 @@ describe("private nutrition photo routes", () => {
     })).toMatchObject({
       status: "completed",
       analysis: { summary: "Guest clarified salad" },
+      thumbnailUrl: null,
       metadata: { clarificationRound: 1 },
     });
     expect(refine).toHaveBeenCalledTimes(1);

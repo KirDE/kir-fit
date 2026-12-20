@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ArrowLeft,
+  ArrowLeftRight,
+  Check,
   Dumbbell,
   Eye,
   EyeOff,
   History as HistoryIcon,
   House,
   LineChart as ChartIcon,
+  Minus,
+  Pencil,
   Plus,
   Ellipsis,
   EllipsisVertical,
@@ -27,7 +32,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { api, isGuest, setGuest, setToken, token, uuid } from "./api";
+import { addWorkoutExercise, api, isGuest, setGuest, setToken, token, uuid } from "./api";
 import {
   startRegistration,
   startAuthentication,
@@ -36,14 +41,23 @@ import {
   discardWorkout,
   discardWorkoutFinishes,
   flush,
+  flushWorkoutSets,
   queue,
   remainingRestSeconds,
   type RestTimerState,
 } from "./offline";
-import { getLanguage, setLanguage, tr } from "./i18n";
+import {
+  getLanguage, setLanguage, tr,
+  exerciseName as localizedName, getExerciseNameLanguagePreference,
+  setExerciseNameLanguage, type ExerciseNameLanguage,
+} from "./i18n";
 import { paddedDomain } from "./chart";
 import type { Exercise, Session, WorkoutExercise } from "./types";
 import { Nutrition, NutritionDashboardCard } from "./Nutrition";
+import { series } from "../../api/prisma/catalog";
+import { analogueIds } from "../../api/src/analogues";
+import { ExercisePicker } from "./ExercisePicker";
+import { WorkoutPlans } from "./WorkoutPlans";
 import "./styles.css";
 import { registerSW } from "virtual:pwa-register";
 import "./enhancements.css";
@@ -112,12 +126,6 @@ const localizedWeekdays = () => {
     abbreviation: abbreviations[value],
   }));
 };
-const localizedName = (e: Exercise) =>
-  getLanguage() === "ru"
-    ? e.nameRu || e.nameEn
-    : getLanguage() === "de"
-      ? e.nameDe
-      : e.nameEn;
 const localizedDescription = (e: Exercise) =>
   getLanguage() === "ru"
     ? e.descriptionRu || e.description
@@ -527,7 +535,7 @@ function Dashboard({
     );
   }, []);
   if (!d) return <Loading />;
-  const next = new Date(d.nextWorkout),
+  const next = new Date(`${String(d.nextWorkout).slice(0, 10)}T12:00:00`),
     lang = getLanguage(),
     nextDay = localizedWeekdays().find(
       (day) => day.value === next.getDay(),
@@ -539,7 +547,7 @@ function Dashboard({
         <p className="eyebrow">{tr("nextWorkout")}</p>
         <h1>{nextDay}</h1>
         <p>
-          {d.template?.name || "Full Body"} · 8{" "}
+          {d.template?.name || "Default"} · {d.template?.exerciseCount ?? 8}{" "}
           {lang === "ru" ? "упражнений" : tr("exercises").toLowerCase()}
         </p>
         <button className="primary big" onClick={start}>
@@ -588,15 +596,52 @@ function Dashboard({
     </section>
   );
 }
-function Workout({ done }: { done: () => void }) {
+function DismissibleMenu({ children, className, menuRef }: {
+  children: React.ReactNode;
+  className: string;
+  menuRef?: React.RefObject<HTMLDetailsElement | null>;
+}) {
+  const ownRef = useRef<HTMLDetailsElement>(null);
+  const ref = menuRef || ownRef;
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target))
+        ref.current?.removeAttribute("open");
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && ref.current?.open) {
+        ref.current.removeAttribute("open");
+        ref.current.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [ref]);
+  return <details ref={ref} className={className} onClick={(event) => {
+    if (event.target instanceof Element && event.target.closest("button"))
+      ref.current?.removeAttribute("open");
+  }}>{children}</details>;
+}
+export function Workout({ done }: { done: () => void }) {
   const workoutMenuRef = useRef<HTMLDetailsElement>(null);
+  const pendingSetSaves = useRef(new Set<Promise<void>>());
+  const removalInFlight = useRef(false);
   const [s, setS] = useState<Session | null | undefined>(),
     [index, setIndex] = useState(0),
+    [exerciseOpen, setExerciseOpen] = useState(false),
+    [editing, setEditing] = useState(false),
+    [picking, setPicking] = useState<"add" | WorkoutExercise>(),
     [restTimer, setRestTimer] = useState<RestTimerState | null>(null),
     [clockNow, setClockNow] = useState(() => Date.now()),
     [showCompleted, setShowCompleted] = useState(false),
     [finishing, setFinishing] = useState(false),
     [finishConfirmOpen, setFinishConfirmOpen] = useState(false),
+    [removeTarget, setRemoveTarget] = useState<WorkoutExercise>(),
+    [removing, setRemoving] = useState(false),
     [workoutAction, setWorkoutAction] = useState<"cancel" | "restart" | null>(
       null,
     ),
@@ -724,7 +769,11 @@ function Workout({ done }: { done: () => void }) {
     const path = `/workouts/${s.id}/finish`;
     const init = { method: "POST", body: "{}" };
     try {
-      if (!isGuest() && !(await flush(api))) throw new Error("pending sets");
+      if (!isGuest() && !(await flushWorkoutSets(api, s.id))) {
+        setFinishError(tr("finishUnsyncedSets"));
+        setFinishing(false);
+        return;
+      }
       await api(path, init);
       clearRest();
       done();
@@ -750,11 +799,12 @@ function Workout({ done }: { done: () => void }) {
       const restarted = await api("/workouts/start", {
         method: "POST",
         body: JSON.stringify({
-          templateId: dashboard.template.id,
+          templateId: s.templateId || dashboard.template.id,
           clientMutationId: uuid(),
         }),
       });
       setIndex(0);
+      setExerciseOpen(false);
       setShowCompleted(false);
       setS(restarted);
       setWorkoutAction(null);
@@ -765,29 +815,37 @@ function Workout({ done }: { done: () => void }) {
     }
   };
   const save = async (data: any) => {
-    if (!ex) return;
-    const mutation = uuid();
-    const payload = {
-      ...data,
-      workoutExerciseId: ex.id,
-      setNumber: ex.sets.length + 1,
-      clientMutationId: mutation,
-    };
+    if (!ex || removalInFlight.current) return;
+    const saving = (async () => {
+      const mutation = uuid();
+      const payload = {
+        ...data,
+        workoutExerciseId: ex.id,
+        setNumber: ex.sets.length + 1,
+        clientMutationId: mutation,
+      };
+      try {
+        await api(`/workouts/${s.id}/sets`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        await reload();
+      } catch {
+        queue({
+          id: mutation,
+          path: `/workouts/${s.id}/sets`,
+          init: { method: "POST", body: JSON.stringify(payload) },
+        });
+        await reload().catch(() => {});
+      }
+      setRestSeconds(ex.restSeconds);
+    })();
+    pendingSetSaves.current.add(saving);
     try {
-      await api(`/workouts/${s.id}/sets`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      await reload();
-    } catch {
-      queue({
-        id: mutation,
-        path: `/workouts/${s.id}/sets`,
-        init: { method: "POST", body: JSON.stringify(payload) },
-      });
-      await reload().catch(() => {});
+      await saving;
+    } finally {
+      pendingSetSaves.current.delete(saving);
     }
-    setRestSeconds(ex.restSeconds);
   };
   const updateSettings = async (settings: {
     plannedSets: number;
@@ -795,6 +853,7 @@ function Workout({ done }: { done: () => void }) {
     increment: number;
     measurementUnit: "kg" | "units";
     customName: string;
+    notes: string;
   }) => {
     if (!ex) return;
     const updated = await api(`/workouts/${s.id}/exercises/${ex.id}/settings`, {
@@ -802,6 +861,34 @@ function Workout({ done }: { done: () => void }) {
       body: JSON.stringify(settings),
     });
     setS(updated);
+  };
+  const removeExercise = async (target: WorkoutExercise) => {
+    if (removalInFlight.current || (editing && target.sets.length)) return;
+    removalInFlight.current = true;
+    setRemoving(true);
+    setFinishError("");
+    try {
+      // Direct saves must settle (including queuing failures and reloading)
+      // before flushing the queue and deleting the exercise. Block new saves.
+      await Promise.all(pendingSetSaves.current);
+      if (!isGuest() && !(await flushWorkoutSets(api, s.id)))
+        throw new Error("Unsynced sets");
+      const guard = editing ? "?onlyIfEmpty=true" : "";
+      const updated = await api<Session>(`/workouts/${s.id}/exercises/${target.id}${guard}`, { method: "DELETE" });
+      setS(updated);
+      if (editing && updated.exercises.some((item) => item.id === target.id))
+        setFinishError(tr("exerciseHasSets"));
+      setExerciseOpen(false);
+      setIndex(0);
+      if (!editing) clearRest();
+      setRemoveTarget(undefined);
+    } catch {
+      setFinishError(tr("removeExerciseError"));
+      setRemoveTarget(undefined);
+    } finally {
+      removalInFlight.current = false;
+      setRemoving(false);
+    }
   };
   const deleteSet = async (setId: string) => {
     await api(`/workouts/${s.id}/sets/${setId}`, { method: "DELETE" });
@@ -835,6 +922,53 @@ function Workout({ done }: { done: () => void }) {
     workoutMenuRef.current?.removeAttribute("open");
   };
 
+  const progress = (
+    <div className="progressbar">
+      <i style={{ width: `${(completedCount / Math.max(1, s.exercises.length)) * 100}%` }} />
+    </div>
+  );
+  if (editing) return (
+    <section className="workout workout-editing">
+      <div className="workout-top workout-edit-top">
+        <div>
+          <b>{tr("exercises")}</b>
+          <small>{tr("currentWorkoutOnly")}</small>
+        </div>
+        <button type="button" className="primary" disabled={removing} onClick={() => {
+          setEditing(false);
+          setFinishError("");
+        }}>
+          <Check size={18} /> {tr("done")}
+        </button>
+      </div>
+      {progress}
+      {finishError && <p className="error workout-error" role="alert">{finishError}</p>}
+      <WorkoutGrid exercises={s.exercises} onRemove={removeExercise} onReplace={setPicking} busy={removing} />
+      <button type="button" className="primary workout-add" disabled={removing}
+        onClick={() => { setFinishError(""); setPicking("add"); }}>
+        <Plus /> {tr("addWorkoutExercise")}
+      </button>
+      {picking && <ExercisePicker
+        replace={picking === "add" ? undefined : picking.exercise}
+        includedIds={s.exercises.map((item) => item.exercise.id)}
+        onClose={() => setPicking(undefined)}
+        onAdd={async ({ id }) => {
+          await Promise.all(pendingSetSaves.current);
+          const replaceId = picking === "add" ? undefined : picking.id;
+          if (replaceId && !isGuest() && !(await flushWorkoutSets(api, s.id)))
+            throw new Error("Unsynced sets");
+          try {
+            setS(await addWorkoutExercise(s.id, id, replaceId));
+          } catch (error) {
+            if (replaceId) await reload().catch(() => {});
+            throw error;
+          }
+          setPicking(undefined);
+        }}
+      />}
+    </section>
+  );
+
   return (
     <section className="workout">
       <div className="workout-top">
@@ -845,7 +979,7 @@ function Workout({ done }: { done: () => void }) {
           <b>
             {completedCount} / {s.exercises.length} {tr("completed")}
           </b>
-          <small>Full Body</small>
+          <small>{s.template?.name || "Default"}</small>
         </div>
         <span className="workout-time">
           {Math.max(
@@ -854,11 +988,20 @@ function Workout({ done }: { done: () => void }) {
           )}{" "}
           min
         </span>
-        <details ref={workoutMenuRef} className="workout-menu">
+        <DismissibleMenu menuRef={workoutMenuRef} className="workout-menu">
           <summary aria-label={tr("workoutMenu")}>
             <EllipsisVertical />
           </summary>
           <div>
+            {(!exerciseOpen || !ex) && (
+              <button type="button" onClick={() => {
+                setExerciseOpen(false);
+                setFinishError("");
+                setEditing(true);
+              }}>
+                <Pencil /> {tr("editExercises")}
+              </button>
+            )}
             <button type="button" onClick={toggleCompletedExercises}>
               {showCompleted ? <EyeOff /> : <Eye />}{" "}
               {showCompleted ? tr("hideCompleted") : tr("showAllExercises")}
@@ -868,34 +1011,59 @@ function Workout({ done }: { done: () => void }) {
             </button>
             <button
               type="button"
+              onClick={() => {
+                workoutMenuRef.current?.removeAttribute("open");
+                setFinishConfirmOpen(true);
+              }}
+            >
+              <Check /> {tr("finish")}
+            </button>
+            <button
+              type="button"
               className="danger"
               onClick={() => setWorkoutAction("cancel")}
             >
               <Trash2 /> {tr("cancelWorkout")}
             </button>
           </div>
-        </details>
+        </DismissibleMenu>
       </div>
-      <div className="progressbar">
-        <i
-          style={{ width: `${(completedCount / s.exercises.length) * 100}%` }}
-        />
-      </div>
+      {progress}
       {finishError && <p className="error workout-error">{finishError}</p>}
-      {rest !== null && (
-        <RestTimer
-          seconds={rest}
-          change={(change) => setRestSeconds(Math.max(0, rest + change))}
-          skip={clearRest}
-        />
+      {((exerciseOpen && ex) || (rest !== null && rest > 0)) && (
+        <div className="workout-detail-toolbar">
+          {exerciseOpen && ex && (
+            <button
+              type="button"
+              className="workout-grid-back"
+              aria-label={tr("exercises")}
+              onClick={() => setExerciseOpen(false)}
+            >
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          {rest !== null && rest > 0 && (
+            <RestTimer
+              seconds={rest}
+              change={(change) => setRestSeconds(Math.max(0, rest + change))}
+              skip={clearRest}
+            />
+          )}
+        </div>
       )}
-      {ex ? (
+      {ex && !exerciseOpen ? (
+        <WorkoutGrid exercises={visibleExercises} onOpen={(exerciseIndex) => {
+          setIndex(exerciseIndex);
+          setExerciseOpen(true);
+        }} />
+      ) : ex ? (
         <>
           <ExerciseCard
             ex={ex}
             save={save}
             deleteSet={deleteSet}
             updateSettings={updateSettings}
+            removeExercise={() => setRemoveTarget(ex)}
           />
           <div className="exercise-nav">
             <button
@@ -932,6 +1100,16 @@ function Workout({ done }: { done: () => void }) {
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={!!removeTarget}
+        title={tr("removeExercise")}
+        text={tr("removeExerciseConfirm")}
+        confirmLabel={tr("removeExercise")}
+        danger
+        busy={removing}
+        onCancel={() => setRemoveTarget(undefined)}
+        onConfirm={() => removeTarget && void removeExercise(removeTarget)}
+      />
       <ConfirmDialog
         open={finishConfirmOpen}
         title={tr("finish")}
@@ -1089,13 +1267,86 @@ function ZoomableImage({
     </>
   );
 }
+function WorkoutGrid({ exercises, onOpen, onRemove, onReplace, busy }: {
+  exercises: WorkoutExercise[];
+} & (
+  | { onOpen: (index: number) => void; onRemove?: never; onReplace?: never; busy?: never }
+  | { onOpen?: never; onRemove: (exercise: WorkoutExercise) => void; onReplace: (exercise: WorkoutExercise) => void; busy: boolean }
+)) {
+  return (
+    <div className="workout-machine-grid" aria-label={tr("exercises")}>
+      {exercises.map((exercise, index) => {
+        const name = exercise.customName || localizedName(exercise.exercise);
+        const completed = exercise.sets.length >= exercise.plannedSets;
+        const count = `${exercise.sets.length} / ${exercise.plannedSets} ${tr("sets")}`;
+        const content = (
+          <>
+            <img src={exercise.exercise.images[0]?.path || "/icon.svg"} alt="" loading="lazy" />
+            <MachineProgress ex={exercise} />
+            <span className="workout-machine-name">{name}</span>
+            <span className="machine-series">{series(exercise.exercise.id)}</span>
+            <small>
+              {completed && <Check size={14} aria-hidden="true" />}
+              {count}
+            </small>
+          </>
+        );
+        return onOpen ? (
+          <button type="button" className="workout-machine-tile" key={exercise.id}
+            aria-label={`${name} · ${series(exercise.exercise.id)} — ${count}`} onClick={() => onOpen(index)}>
+            {content}
+          </button>
+        ) : (
+          <div className="workout-machine-tile" key={exercise.id}>
+            {content}
+            {exercise.sets.length === 0 && analogueIds(exercise.exercise.id).some((id) =>
+              !exercises.some((item) => item.exercise.id === id)) && (
+              <button type="button" className="machine-replace" disabled={busy}
+                aria-label={`${tr("replaceMachine")}: ${name} · ${series(exercise.exercise.id)}`}
+                onClick={() => onReplace(exercise)}>
+                <ArrowLeftRight size={16} /> {tr("replaceMachine")}
+              </button>
+            )}
+            {exercise.sets.length === 0 && (
+              <button type="button" className="workout-remove" disabled={busy}
+                aria-label={`${tr("removeExercise")}: ${name}`} onClick={() => onRemove(exercise)}>
+                <Minus size={20} strokeWidth={3} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MachineProgress({ ex }: { ex: WorkoutExercise }) {
+  const total = Math.max(1, ex.plannedSets);
+  const completed = Math.min(total, Math.max(0, ex.sets.length));
+  return (
+    <span
+      className="progressbar machine-progress"
+      role="progressbar"
+      aria-label={`${ex.customName || localizedName(ex.exercise)} — ${tr("sets")}`}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={completed}
+      aria-valuetext={`${ex.sets.length} / ${ex.plannedSets} ${tr("sets")}`}
+    >
+      <i style={{ width: `${(completed / total) * 100}%` }} />
+    </span>
+  );
+}
+
 function ExerciseCard({
   ex,
   save,
   deleteSet,
   updateSettings,
+  removeExercise,
 }: {
   ex: WorkoutExercise;
+  removeExercise: () => void;
   save: (v: any) => void;
   deleteSet: (setId: string) => Promise<void>;
   updateSettings: (v: {
@@ -1104,6 +1355,7 @@ function ExerciseCard({
     increment: number;
     measurementUnit: "kg" | "units";
     customName: string;
+    notes: string;
   }) => Promise<void>;
 }) {
   const [weight, setWeight] = useState<number | "">(
@@ -1123,6 +1375,7 @@ function ExerciseCard({
     [increment, setIncrement] = useState(ex.increment),
     [measurementUnit, setMeasurementUnit] = useState(ex.measurementUnit),
     [customName, setCustomName] = useState(ex.customName || ""),
+    [notes, setNotes] = useState(ex.notes || ""),
     [settingsBusy, setSettingsBusy] = useState(false),
     [selectedSet, setSelectedSet] = useState<any>();
   useEffect(() => {
@@ -1134,6 +1387,7 @@ function ExerciseCard({
     setIncrement(ex.increment);
     setMeasurementUnit(ex.measurementUnit);
     setCustomName(ex.customName || "");
+    setNotes(ex.notes || "");
     setSelectedSet(undefined);
   }, [ex.id]);
   return (
@@ -1144,12 +1398,14 @@ function ExerciseCard({
         expandedContent={
           <>
             <h2>{ex.customName || localizedName(ex.exercise)}</h2>
+            <span className="machine-series">{series(ex.exercise.id)}</span>
             <h3>{tr("technique")}</h3>
             <p>{localizedDescription(ex.exercise)}</p>
             <p>{localizedInstructions(ex.exercise)}</p>
           </>
         }
       />
+      <MachineProgress ex={ex} />
       <div className="exercise-title-row">
         <div className="exercise-title">
           <p className="eyebrow">
@@ -1160,13 +1416,8 @@ function ExerciseCard({
             / {ex.plannedSets} {tr("sets")}
           </p>
           <h1>{ex.customName || localizedName(ex.exercise)}</h1>
-          <h2>
-            {ex.customName
-              ? localizedName(ex.exercise)
-              : getLanguage() === "en"
-                ? ex.exercise.nameDe
-                : ex.exercise.nameEn}
-          </h2>
+          <span className="machine-series">{series(ex.exercise.id)}</span>
+          {ex.customName && <h2>{localizedName(ex.exercise)}</h2>}
         </div>
         <button
           type="button"
@@ -1176,6 +1427,12 @@ function ExerciseCard({
         >
           <SlidersHorizontal />
         </button>
+        <DismissibleMenu className="workout-menu exercise-menu">
+          <summary aria-label={tr("exerciseMenu")}><EllipsisVertical /></summary>
+          <div><button type="button" className="danger" onClick={removeExercise}>
+            <Trash2 /> {tr("removeExercise")}
+          </button></div>
+        </DismissibleMenu>
       </div>
       {settingsOpen && (
         <div
@@ -1195,6 +1452,7 @@ function ExerciseCard({
                   increment,
                   measurementUnit,
                   customName,
+                  notes,
                 });
                 setSettingsOpen(false);
               } finally {
@@ -1215,6 +1473,15 @@ function ExerciseCard({
                 maxLength={80}
                 placeholder={localizedName(ex.exercise)}
                 onChange={(event) => setCustomName(event.target.value)}
+              />
+            </label>
+            <label className="settings-name">
+              <span>{tr("machineNotes")}</span>
+              <textarea
+                value={notes}
+                maxLength={1000}
+                placeholder={tr("machineNotesPlaceholder")}
+                onChange={(event) => setNotes(event.target.value)}
               />
             </label>
             <NumberStep
@@ -1332,7 +1599,7 @@ function ExerciseCard({
         >
           {tr("completeSet")}
         </button>
-        <details className="rir-disclosure">
+        <DismissibleMenu className="rir-disclosure">
           <summary aria-label="RIR">
             <Ellipsis />
             {rir !== null && <small>RIR {rir === 4 ? "4+" : rir}</small>}
@@ -1352,7 +1619,7 @@ function ExerciseCard({
               </button>
             ))}
           </div>
-        </details>
+        </DismissibleMenu>
       </div>
     </div>
   );
@@ -1410,17 +1677,27 @@ function RestTimer({
   change: (n: number) => void;
   skip: () => void;
 }) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const adjust = (seconds: number) => {
+    menuRef.current?.removeAttribute("open");
+    change(seconds);
+  };
   return (
     <div className="rest">
-      <div>
+      <div className="rest-countdown">
         <span>{tr("rest")}</span>
         <strong>
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
         </strong>
       </div>
-      <button onClick={() => change(-30)}>−30s</button>
-      <button onClick={() => change(30)}>+30s</button>
-      <button onClick={skip}>{tr("skip")}</button>
+      <DismissibleMenu menuRef={menuRef} className="rest-menu">
+        <summary aria-label={tr("restMenu")}><Ellipsis /></summary>
+        <div>
+          <button type="button" onClick={() => adjust(-30)}>−30s</button>
+          <button type="button" onClick={() => adjust(30)}>+30s</button>
+          <button type="button" onClick={skip}>{tr("skip")}</button>
+        </div>
+      </DismissibleMenu>
     </div>
   );
 }
@@ -1478,7 +1755,7 @@ function History({ resume }: { resume: () => void }) {
               .filter((e) => e.sets.length)
               .map((e) => (
                 <div className="history-ex" key={e.id}>
-                  <b>{e.customName || localizedName(e.exercise)}</b>
+                  <b>{e.customName || localizedName(e.exercise)}<span className="machine-series">{series(e.exercise.id)}</span></b>
                   <span>
                     {e.sets
                       .map(
@@ -1561,29 +1838,47 @@ function History({ resume }: { resume: () => void }) {
     </section>
   );
 }
-function Progress() {
+export function Progress() {
   const [items, setItems] = useState<Exercise[]>(),
     [selected, setSelected] = useState<string>(),
-    [data, setData] = useState<any>();
+    [data, setData] = useState<any>(),
+    [progressError, setProgressError] = useState("");
   useEffect(() => {
-    api("/exercises").then((x: Exercise[]) => {
+    let active = true;
+    api("/exercises/history").then((x: Exercise[]) => {
+      if (!active) return;
       setItems(x);
       setSelected(x[0]?.id);
-    });
+    }).catch(() => { if (active) setProgressError(tr("progressLoadError")); });
+    return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (selected) api("/exercises/" + selected + "/progress").then(setData);
+    let active = true;
+    setData(undefined);
+    if (!selected) return;
+    setProgressError("");
+    api("/exercises/" + selected + "/progress").then((result) => {
+      if (active) setData(result);
+    }).catch(() => { if (active) setProgressError(tr("progressLoadError")); });
+    return () => { active = false; };
   }, [selected]);
   return (
-    <section>
+    <section className="progress-page">
       <Header title={tr("progress")} />
-      <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+      <BodyWeight embedded />
+      <section className="machine-progress">
+      <h2>{tr("machineProgress")}</h2>
+      {progressError && <p className="error" role="alert">{progressError}</p>}
+      {!items && !progressError && <Loading />}
+      {items?.length === 0 && <p className="empty-machine-history">{tr("noMachineHistory")}</p>}
+      {!!items?.length && <select className="machine-progress-select" aria-label={tr("exercises")} value={selected} onChange={(e) => setSelected(e.target.value)}>
         {items?.map((e) => (
           <option value={e.id} key={e.id}>
-            {localizedName(e)} / {e.nameEn}
+            {localizedName(e)} · {series(e.id)}
           </option>
         ))}
-      </select>
+      </select>}
+      {selected && !data && !progressError && <Loading />}
       {data && (
         <>
           <div className="grid">
@@ -1616,7 +1911,7 @@ function Progress() {
           </Card>
         </>
       )}
-      <BodyWeight embedded />
+      </section>
     </section>
   );
 }
@@ -1643,9 +1938,18 @@ function Chart({
             }),
           }))}
         >
-          <XAxis dataKey="date" />
-          <YAxis width={45} domain={yDomain} />
+          <XAxis dataKey="date" stroke="var(--muted)" />
+          <YAxis width={45} domain={yDomain} stroke="var(--muted)" />
           <Tooltip
+            contentStyle={{
+              background: "var(--panel2)",
+              border: "1px solid var(--line)",
+              borderRadius: 12,
+              color: "var(--text)",
+            }}
+            labelStyle={{ color: "var(--text)" }}
+            itemStyle={{ color: "var(--text)" }}
+            cursor={{ stroke: "var(--muted)" }}
             formatter={(v: any) => [
               `${Number(v).toLocaleString()}${suffix}`,
               dataKey,
@@ -1654,9 +1958,10 @@ function Chart({
           <Line
             type="monotone"
             dataKey={dataKey}
-            stroke="#caff4a"
+            stroke="var(--accent)"
             strokeWidth={3}
-            dot={{ r: 4 }}
+            dot={{ r: 4, fill: "var(--panel)", stroke: "var(--accent)" }}
+            activeDot={{ r: 5, fill: "var(--accent)", stroke: "var(--panel)" }}
           />
         </LineChart>
       </ResponsiveContainer>
@@ -1754,8 +2059,14 @@ function BodyWeight({ embedded = false }: { embedded?: boolean }) {
 }
 function Admin({ logout }: { logout: () => void }) {
   const [items, setItems] = useState<Exercise[]>();
-  const [weekdays, setWeekdays] = useState<number[]>();
-  const [daysSaved, setDaysSaved] = useState(false);
+  const [exerciseNameLanguage, setNameLanguage] = useState(getExerciseNameLanguagePreference);
+  const [activeWorkout, setActiveWorkout] = useState<Session | null>();
+  const [addingExercise, setAddingExercise] = useState<string | null>(null);
+  const [catalogActionError, setCatalogActionError] = useState("");
+  const loadActiveWorkout = () => {
+    setCatalogActionError("");
+    api("/workouts/active").then(setActiveWorkout).catch(() => setCatalogActionError(tr("workoutLoadError")));
+  };
   const [displayName, setDisplayName] = useState("");
   const [accountSecurity, setAccountSecurity] = useState<{
     googleLinked: boolean;
@@ -1773,7 +2084,7 @@ function Admin({ logout }: { logout: () => void }) {
   const load = () => api("/exercises").then(setItems);
   useEffect(() => {
     load();
-    api("/settings/program").then((x) => setWeekdays(x.preferredWeekdays));
+    loadActiveWorkout();
     api("/settings/nutrition")
       .then(setNutritionProfile)
       .catch((error) =>
@@ -2056,48 +2367,24 @@ function Admin({ logout }: { logout: () => void }) {
 
       <Card title={tr("language")}>
         <LanguageSwitcher />
+        <label className="exercise-name-language">
+          {tr("exerciseNameLanguage")}
+          <select
+            value={exerciseNameLanguage}
+            onChange={(event) => {
+              const value = event.target.value as ExerciseNameLanguage;
+              setExerciseNameLanguage(value);
+              setNameLanguage(value);
+            }}
+          >
+            <option value="app">{tr("sameAsApp")}</option>
+            <option value="en">English</option>
+            <option value="de">Deutsch</option>
+            <option value="ru">Русский</option>
+          </select>
+        </label>
       </Card>
-      <Card title={tr("trainingDays")}>
-        {weekdays && (
-          <>
-            <div className="weekday-picker">
-              {localizedWeekdays().map((day) => (
-                <button
-                  type="button"
-                  key={day.value}
-                  className={weekdays.includes(day.value) ? "selected" : ""}
-                  aria-label={day.name}
-                  onClick={() => {
-                    setDaysSaved(false);
-                    setWeekdays((current) =>
-                      current!.includes(day.value)
-                        ? current!.length === 1
-                          ? current
-                          : current!.filter((x) => x !== day.value)
-                        : [...current!, day.value],
-                    );
-                  }}
-                >
-                  {day.abbreviation}
-                </button>
-              ))}
-            </div>
-            <button
-              className="primary"
-              onClick={async () => {
-                const result = await api("/settings/program", {
-                  method: "PATCH",
-                  body: JSON.stringify({ preferredWeekdays: weekdays }),
-                });
-                setWeekdays(result.preferredWeekdays);
-                setDaysSaved(true);
-              }}
-            >
-              {daysSaved ? tr("saved") : tr("saveTrainingDays")}
-            </button>
-          </>
-        )}
-      </Card>
+      <WorkoutPlans exercises={items} weekdays={localizedWeekdays()} />
       <Card title={tr("account")}>
         <strong>{isGuest() ? tr("guest") : "Google / Kir Fit"}</strong>
         {isGuest() && <span>{tr("dataLocal")}</span>}
@@ -2106,6 +2393,9 @@ function Admin({ logout }: { logout: () => void }) {
         </button>
       </Card>
       <Header title={tr("exercises")} />
+      <p className="catalog-scope">{activeWorkout === null ? tr("startWorkoutToAdd") : tr("onlyThisWorkout")}</p>
+      {catalogActionError && <p className="error" role="alert">{catalogActionError}</p>}
+      {activeWorkout === undefined && catalogActionError && <button type="button" onClick={loadActiveWorkout}>{tr("retry")}</button>}
       {items.map((e) => (
         <details className="admin" key={e.id}>
           <summary>
@@ -2116,9 +2406,7 @@ function Admin({ logout }: { logout: () => void }) {
             />
             <div>
               <b>{localizedName(e)}</b>
-              <span>
-                {e.nameEn} / {e.nameDe}
-              </span>
+              <span className="machine-series">{series(e.id)}</span>
             </div>
           </summary>
           <p>{localizedDescription(e)}</p>
@@ -2126,6 +2414,22 @@ function Admin({ logout }: { logout: () => void }) {
             <b>{tr("targets")}:</b>{" "}
             {localizedTargets(e.targetMuscles).join(", ")}
           </p>
+          <button
+            type="button"
+            className="primary catalog-add-button"
+            disabled={!activeWorkout || !!addingExercise || activeWorkout.exercises.some((item) => item.exercise.id === e.id)}
+            aria-label={`${activeWorkout?.exercises.some((item) => item.exercise.id === e.id) ? tr("exerciseIncluded") : tr("addExercise")}: ${localizedName(e)}`}
+            onClick={async () => {
+              if (!activeWorkout || addingExercise) return;
+              setAddingExercise(e.id); setCatalogActionError("");
+              try {
+                setActiveWorkout(await addWorkoutExercise(activeWorkout.id, e.id));
+              } catch { setCatalogActionError(tr("addExerciseError")); }
+              finally { setAddingExercise(null); }
+            }}
+          >
+            {activeWorkout?.exercises.some((item) => item.exercise.id === e.id) ? <><Check size={18} /> {tr("exerciseIncluded")}</> : <><Plus size={18} /> {tr("addToWorkout")}</>}
+          </button>
           <label>
             {tr("note")}
             <textarea
@@ -2188,4 +2492,5 @@ function Empty({ text }: { text: string }) {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const rootElement = document.getElementById("root");
+if (rootElement) createRoot(rootElement).render(<App />);

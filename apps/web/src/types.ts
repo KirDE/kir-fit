@@ -1,7 +1,7 @@
 export type SetRow={id:string;setNumber:number;weight:number;reps:number;rir:number|null};
-export type Exercise={id:string;nameEn:string;nameDe:string;nameRu?:string;description:string;descriptionDe?:string;descriptionRu?:string;instructions:string;instructionsDe?:string;instructionsRu?:string;targetMuscles:string[];defaultIncrement:number;images:{path:string;caption?:string}[];machines:any[]};
-export type WorkoutExercise={id:string;exercise:Exercise;plannedSets:number;minReps:number;maxReps:number;restSeconds:number;increment:number;measurementUnit:"kg"|"units";customName?:string|null;lastWeight?:number|null;lastReps?:number|null;lastRir?:number|null;sets:SetRow[];suggestIncrease:boolean;machine?:any};
-export type Session={id:string;startedAt:string;finishedAt?:string;status:string;exercises:WorkoutExercise[];summary:any};
+export type Exercise={id:string;nameEn:string;nameDe:string;nameRu?:string;description:string;descriptionDe?:string;descriptionRu?:string;instructions:string;instructionsDe?:string;instructionsRu?:string;targetMuscles:string[];defaultSets?:number;minReps?:number;maxReps?:number;defaultRestSeconds?:number;defaultIncrement:number;images:{path:string;caption?:string}[];machines:any[]};
+export type WorkoutExercise={id:string;exercise:Exercise;plannedSets:number;minReps:number;maxReps:number;restSeconds:number;increment:number;measurementUnit:"kg"|"units";customName?:string|null;notes?:string|null;lastWeight?:number|null;lastReps?:number|null;lastRir?:number|null;sets:SetRow[];suggestIncrease:boolean;machine?:any};
+export type Session={id:string;templateId?:string;template?:{id:string;name:string};startedAt:string;finishedAt?:string;status:string;exercises:WorkoutExercise[];summary:any};
 
 export type Nutrients = {
   calories: number;
@@ -28,6 +28,9 @@ export type NutritionEntry = Nutrients & {
   assumptions?: string[];
   uncertainty?: string | null;
   originalAnalysis?: unknown;
+  sourceAnalysisId?: string;
+  analysisRound?: number;
+  manuallyEdited?: boolean;
 };
 
 export type NutritionDay = {
@@ -54,6 +57,7 @@ export type MealAnalysis = {
   clarificationRound: number;
   thumbnailUrl?: string;
   providerResult?: unknown;
+  sources?: Array<{ title: string; url: string }>;
 };
 
 export type PhotoAnalysisJob = {
@@ -61,6 +65,9 @@ export type PhotoAnalysisJob = {
   entryId?: string;
   status: "processing" | "completed" | "manual_required";
   createdAt: string;
+  occurredOn?: string;
+  sourceKind?: "photo" | "text";
+  description?: string;
   analysis?: unknown;
   result?: unknown;
   failureCode?: string;

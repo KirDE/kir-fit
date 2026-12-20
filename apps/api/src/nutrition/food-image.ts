@@ -17,8 +17,12 @@ export type PrivatePhotoManifest = {
   ownerId: string;
   idempotencyHash: string;
   createdAt: string;
+  occurredOn?: string;
+  timezone?: string;
   expiresAt: string;
-  sourceFormat: SupportedFoodImage;
+  sourceKind?: "photo" | "text";
+  description?: string;
+  sourceFormat?: SupportedFoodImage;
   analysisFile: string | null;
   thumbnailFile: string | null;
   status: "processing" | "completed" | "manual_required";
@@ -28,8 +32,10 @@ export type PrivatePhotoManifest = {
   failureMessage?: string;
   retryable?: boolean;
   refinementIdempotencyHash?: string;
+  previousRefinementHashes?: string[];
   finalizedAt?: string;
   pendingTask?:
+    | { kind: "persist" }
     | {
         kind: "analyze";
         language: "en" | "de" | "ru";
@@ -40,6 +46,11 @@ export type PrivatePhotoManifest = {
         language: "en" | "de" | "ru";
         answers: Record<string, string>;
         refinementIdempotencyHash: string;
+      }
+    | {
+        kind: "analyze_text";
+        language: "en" | "de" | "ru";
+        description: string;
       };
 };
 
@@ -109,6 +120,35 @@ export class PrivateFoodPhotoStore {
     this.root = path.resolve(root);
   }
 
+  private readonly locks = new Map<string, Promise<void>>();
+
+  // Serialize read-modify-write operations, including concurrent upload retries.
+  async exclusive<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key);
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => { release = resolve; });
+    this.locks.set(key, current);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.locks.get(key) === current) this.locks.delete(key);
+    }
+  }
+
+  async finalize(analysisId: string, ownerId: string, entryId: string) {
+    const manifest = await this.requireOwned(analysisId, ownerId);
+    return this.update(analysisId, ownerId, {
+      entryId,
+      status: manifest.result ? "completed" : manifest.status,
+      result: manifest.result ? { ...manifest.result, clarificationQuestions: [] } : undefined,
+      pendingTask: undefined,
+      expiresAt: "9999-12-31T23:59:59.999Z",
+      finalizedAt: new Date().toISOString(),
+    });
+  }
+
   async initialize() {
     await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     await fs.chmod(this.root, 0o700);
@@ -173,6 +213,7 @@ export class PrivateFoodPhotoStore {
     idempotencyKey: string,
     input: Buffer,
     retentionMs = DEFAULT_PENDING_RETENTION_MS,
+    occurredOn?: string,
   ) {
     if (input.byteLength > MAX_FOOD_PHOTO_BYTES)
       throw new FoodImageError("file_too_large", "Photo exceeds the 10 MB limit", 413);
@@ -196,7 +237,9 @@ export class PrivateFoodPhotoStore {
       ownerId,
       idempotencyHash: hashIdempotency(ownerId, idempotencyKey),
       createdAt: createdAt.toISOString(),
+      occurredOn,
       expiresAt: new Date(createdAt.getTime() + retentionMs).toISOString(),
+      sourceKind: "photo",
       sourceFormat,
       analysisFile,
       thumbnailFile,
@@ -272,6 +315,35 @@ export class PrivateFoodPhotoStore {
         415,
       );
     }
+  }
+
+  async createText(
+    ownerId: string,
+    idempotencyKey: string,
+    description: string,
+    retentionMs = DEFAULT_PENDING_RETENTION_MS,
+    occurredOn?: string,
+  ) {
+    await this.initialize();
+    const analysisId = randomUUID();
+    const jobDirectory = this.jobDirectory(analysisId);
+    await fs.mkdir(jobDirectory, { mode: 0o700 });
+    const createdAt = new Date();
+    const manifest: PrivatePhotoManifest = {
+      analysisId,
+      ownerId,
+      idempotencyHash: hashIdempotency(ownerId, idempotencyKey),
+      createdAt: createdAt.toISOString(),
+      occurredOn,
+      expiresAt: new Date(createdAt.getTime() + retentionMs).toISOString(),
+      sourceKind: "text",
+      description,
+      analysisFile: null,
+      thumbnailFile: null,
+      status: "processing",
+    };
+    await writeJsonAtomic(path.join(jobDirectory, "manifest.json"), manifest);
+    return manifest;
   }
 
   async readManifest(analysisId: string): Promise<PrivatePhotoManifest> {

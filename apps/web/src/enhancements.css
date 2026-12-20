@@ -107,9 +107,9 @@
   width: 100%;
   padding: 0;
   border: 0;
-  background: #0b0f14;
+  background: var(--panel2);
   overflow: hidden;
-  color: #fff;
+  color: var(--text);
 }
 .zoomable-image > img {
   display: block;
@@ -126,8 +126,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #0b0f14cc;
-  border: 1px solid #ffffff44;
+  background: var(--panel);
+  border: 1px solid var(--line);
   font-size: 1.2rem;
 }
 .zoomable-image.compact {
@@ -174,7 +174,7 @@
   max-width: 100% !important;
   max-height: calc(100dvh - 210px) !important;
   object-fit: contain;
-  background: #050709;
+  background: var(--panel2);
 }
 .image-lightbox-content {
   padding: 18px 20px 22px;
@@ -203,9 +203,9 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  border: 1px solid #ffffff33;
-  background: #151a20dd;
-  color: #fff;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
   display: grid;
   place-items: center;
 }
@@ -240,9 +240,9 @@
   gap: 6px 14px;
   margin: 0 0 12px;
   padding: 18px;
-  border: 1px solid #40532f;
+  border: 1px solid var(--accent-border);
   border-radius: 20px;
-  background: linear-gradient(135deg, #1c2821, var(--panel));
+  background: linear-gradient(135deg, var(--accent-surface), var(--panel));
   color: var(--text);
   text-align: left;
 }
@@ -287,6 +287,19 @@
   background: var(--panel);
   color: var(--text);
 }
+.nutrition-date-current {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+}
+.nutrition-date-current small {
+  color: var(--accent);
+  font-size: .72rem;
+}
+.nutrition-date-current:disabled {
+  cursor: default;
+  opacity: 1;
+}
 .nutrition-protein {
   display: flex;
   align-items: center;
@@ -297,7 +310,7 @@
   border-radius: 22px;
   background: var(--panel);
 }
-.nutrition-protein.reached { border-color: #6d963c; }
+.nutrition-protein.reached { border-color: var(--accent); }
 .nutrition-protein > div:last-child { display: grid; gap: 5px; }
 .nutrition-protein > div:last-child > strong { font-size: 1.35rem; }
 .nutrition-protein span { color: var(--muted); }
@@ -372,13 +385,15 @@
   background: var(--panel2);
 }
 .nutrition-entry-icon { display: grid; place-items: center; color: var(--muted); }
+.nutrition-entry-icon.nutrition-failed-indicator { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--panel2)); }
 .nutrition-entry > span:nth-child(2) { grid-row: 1 / span 2; min-width: 0; display: grid; gap: 4px; }
 .nutrition-entry b { overflow: hidden; text-overflow: ellipsis; }
 .nutrition-entry small { color: var(--muted); }
 .nutrition-entry > strong,
 .nutrition-entry > small { text-align: right; }
 .nutrition-analysis-card { display: flex; padding: 0; overflow: hidden; }
-.nutrition-analysis-card.processing { border-color: #6e7a45; }
+.nutrition-analysis-card.processing { border-color: var(--accent-border); }
+.nutrition-analysis-card.manual_required { border-color: var(--danger); }
 .nutrition-analysis-open {
   min-width: 0;
   flex: 1;
@@ -393,7 +408,9 @@
   text-align: left;
 }
 .nutrition-analysis-open > span:nth-child(2) { min-width: 0; display: grid; gap: 4px; }
-.nutrition-analysis-delete { width: 46px; border: 0; border-left: 1px solid var(--line); background: var(--panel2); color: var(--muted); }
+.nutrition-analysis-actions { display: flex; align-items: center; gap: 6px; }
+.nutrition-question-indicator { display: grid; place-items: center; color: var(--accent); }
+.nutrition-upload-pending { width: 100%; }
 .nutrition-spin { animation: spin 1.2s linear infinite; color: var(--accent); }
 .nutrition-empty,
 .nutrition-loading { min-height: 210px; display: grid; place-items: center; align-content: center; color: var(--muted); }
@@ -436,7 +453,7 @@
 .nutrition-analyzing { min-height: 300px; display: grid; place-items: center; align-content: center; color: var(--muted); }
 .nutrition-analyzing i { width: 40px; height: 40px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
 .nutrition-alert,
-.nutrition-estimate { padding: 12px; border: 1px solid #5a6544; border-radius: 12px; background: #272b1d; color: #e2eabf; }
+.nutrition-estimate { padding: 12px; border: 1px solid var(--accent-border); border-radius: 12px; background: var(--accent-surface); color: var(--text); }
 .nutrition-review { display: grid; gap: 14px; }
 .nutrition-review > label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
 .nutrition-item { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); }
@@ -448,7 +465,22 @@
 .nutrition-add-item,
 .nutrition-manual-link,
 .nutrition-delete { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); color: var(--text); }
-.nutrition-delete { color: var(--danger); }
+.nutrition-recognize-text { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--accent-border); border-radius: 13px; background: var(--accent-surface); color: var(--accent); font-weight: 800; }
+.nutrition-recognize-text:disabled { opacity: .55; }
+.nutrition-recognize-text svg { width: 19px; height: 19px; }
+.nutrition-delete { width: 100%; margin-top: 14px; color: var(--danger); }
+.nutrition-photo-title { margin: 0; font-size: 1.2rem; }
+.nutrition-photo-item { display: grid; gap: 10px; }
+.nutrition-photo-item > label { display: grid; gap: 6px; color: var(--muted); font-size: .78rem; }
+.nutrition-optional-questions { padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+.nutrition-optional-questions summary { display: flex; align-items: center; gap: 7px; color: var(--accent); font-weight: 800; cursor: pointer; }
+.nutrition-optional-questions > p { color: var(--muted); }
+.nutrition-optional-questions fieldset { display: grid; gap: 8px; margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.nutrition-optional-questions label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.nutrition-optional-questions input[type="radio"] { width: 22px; min-height: 22px; accent-color: var(--accent); }
+.nutrition-clarification-comment { display: grid !important; gap: 6px !important; margin-top: 12px; color: var(--muted); font-size: .82rem; }
+.nutrition-clarification-comment textarea { min-height: 86px; resize: vertical; }
+.nutrition-optional-questions .primary { width: 100%; margin-top: 10px; }
 .nutrition-consumed { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 15px; }
 .nutrition-consumed output { display: block; margin: 4px 0; color: var(--accent); font-size: 1.7rem; font-weight: 900; }
 .nutrition-consumed input { accent-color: var(--accent); }
@@ -456,6 +488,11 @@
 .nutrition-consumed button { min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--text); }
 .nutrition-consumed button.active { border-color: var(--accent); color: var(--accent); }
 .nutrition-save { width: 100%; }
+.nutrition-ai-correction { display: grid; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.nutrition-ai-correction label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; }
+.nutrition-ai-correction textarea { min-height: 92px; resize: vertical; }
+.nutrition-ai-correction button { min-height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--accent-border); border-radius: 13px; background: var(--accent-surface); color: var(--accent); font-weight: 800; }
+.nutrition-ai-correction button:disabled { opacity: .55; }
 .nutrition-questions { display: grid; gap: 12px; }
 .nutrition-questions fieldset { display: grid; gap: 8px; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
 .nutrition-questions label { display: flex; align-items: center; gap: 8px; min-height: 42px; }
@@ -519,6 +556,7 @@
   color: var(--muted);
 }
 .exercise-title-row {
+  padding-top: 18px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -638,9 +676,9 @@
   color: var(--text);
 }
 .confirm-danger {
-  border: 1px solid #ff6b6b88;
+  border: 1px solid var(--danger);
   background: var(--danger);
-  color: #fff;
+  color: var(--dangerText);
 }
 .settings-name {
   display: grid;
@@ -658,9 +696,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid #ff6b6b66;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--line));
   border-radius: 12px;
-  background: #ff6b6b18;
+  background: color-mix(in srgb, var(--danger) 9%, var(--panel));
   color: var(--danger);
   font-weight: 800;
 }
@@ -684,8 +722,8 @@
 }
 .completed-sets button {
   border: 0;
-  background: #223026;
-  color: #caff4a;
+  background: var(--accent-surface);
+  color: var(--accent);
   border-radius: 9px;
   padding: 7px 9px;
   font-size: 0.82rem;
@@ -708,7 +746,7 @@
   width: 100%;
   min-height: 42px;
   margin-top: 8px;
-  border: 1px solid #ff6b6b55;
+  border: 1px solid color-mix(in srgb, var(--danger) 33%, var(--line));
   border-radius: 11px;
   background: transparent;
   color: var(--danger);
@@ -931,3 +969,378 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Compact workout overview; retain two columns even on narrow phones. */
+.workout-machine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.workout-machine-tile {
+  min-width: 0;
+  padding: 0 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.workout-machine-tile > img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--panel2);
+}
+.workout-machine-name {
+  display: block;
+  margin: 10px 12px 6px;
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.workout-machine-tile > small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 12px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.workout-grid-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.workout-machine-tile:focus-visible,
+.workout-grid-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.workout-detail-toolbar {
+  position: sticky;
+  top: 8px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.workout-detail-toolbar .workout-grid-back {
+  flex: 0 0 44px;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+}
+.workout-detail-toolbar .rest {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 13px;
+}
+.rest .rest-countdown {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.rest-menu { position: relative; }
+.rest-menu summary {
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.rest-menu summary::-webkit-details-marker { display: none; }
+.rest .rest-menu > div {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  gap: 4px;
+  min-width: 150px;
+  padding: 6px;
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px #0005;
+}
+.rest .rest-menu button {
+  min-height: 44px;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--panel2);
+  color: var(--text);
+}
+
+.exercise-name-language { margin-top: 16px; }
+
+/* Keep the manufacturer image pixels intact; theme only the letterbox. */
+.workout-machine-tile > img,
+.zoomable-image > img { object-fit: contain; background: var(--panel2); }
+.catalog-add-button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 14px 0; }
+.catalog-scope { color: var(--muted); font-size: .85rem; }
+
+.workout-plans > p:not(.eyebrow) { color: var(--muted); font-size: .85rem; }
+.workout-plan-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; }
+.workout-plan-summary > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.workout-plan-summary small { color: var(--muted); }
+.workout-plan-summary button, .plan-exercise-actions button { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); background: var(--panel2); padding: 8px 12px; }
+.workout-plan-editor {
+  width: min(100%, 720px);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: var(--bg);
+}
+.workout-plan-editor::backdrop { background: #000a; }
+.workout-plan-editor form {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: max(14px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom));
+  gap: 12px;
+}
+.workout-plan-editor label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.workout-plan-editor input, .workout-plan-editor select { min-width: 0; font-size: 1rem; }
+.workout-plan-editor .workout-add, .workout-plan-editor p { margin: 0; }
+.workout-plan-editor .confirm-actions { grid-template-columns: 1fr 2fr; }
+.workout-plan-editor .confirm-actions button { padding: 8px; overflow-wrap: anywhere; }
+.plan-content { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.plan-content p { margin-bottom: 12px; color: var(--muted); font-size: .85rem; }
+.plan-tile { position: relative; }
+.plan-tile .workout-machine-tile { width: 100%; height: 100%; }
+.plan-tile [aria-expanded="true"] { border-color: var(--accent); background: var(--accent-surface); }
+.plan-tile .workout-machine-tile:focus-visible { outline-offset: -3px; }
+.plan-tile .workout-machine-tile > .error { color: var(--danger); }
+.plan-exercise { grid-column: 1 / -1; min-width: 0; margin: 0; border: 1px solid var(--accent-border); border-radius: 14px; padding: 12px; }
+.plan-exercise legend { overflow-wrap: anywhere; max-width: 100%; font-weight: 700; }
+.plan-exercise-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.plan-exercise-actions button:last-child { margin-left: auto; }
+.plan-exercise-inputs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-items: end; }
+.plan-exercise-inputs input:invalid { border-color: var(--danger); }
+@media (max-height: 520px) {
+  .workout-plan-editor form { height: auto; }
+  .plan-content { overflow: visible; }
+}
+.workout-schedule .workout-day-row { display: grid; grid-template-columns: minmax(80px,1fr) minmax(0,2fr); align-items: center; gap: 10px; margin-bottom: 10px; }
+.workout-day-row select { min-width: 0; }
+
+.progress-page > .weight-in-progress { margin-top: 0; }
+.machine-progress { margin-top: 28px; }
+.machine-progress-select { display: block; margin-bottom: 20px; }
+.empty-machine-history { color: var(--muted); }
+
+/* Recharts' focusable SVG keeps keyboard navigation without a native white halo. */
+.chart .recharts-surface:focus,
+.chart .recharts-surface [tabindex="-1"]:focus {
+  outline: none;
+}
+.chart .recharts-surface:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.exercise-title-row .exercise-menu {
+  flex-shrink: 0;
+  margin: 0 18px 0 0;
+  padding: 0;
+  background: transparent;
+}
+.exercise-title-row .exercise-title { flex: 1; }
+.exercise-title-row .exercise-menu summary { width: 42px; height: 42px; }
+
+/* Match the workout's overall progress line, directly below each machine image. */
+.progressbar.machine-progress {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progressbar.machine-progress i { transition: none; }
+}
+
+/* Keep both edit actions in reach while the exercise list scrolls. */
+.app:has(.workout-editing) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: 0;
+}
+main:has(.workout-editing),
+.workout-editing {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+main:has(.workout-editing) { padding-block: 0; }
+.workout-edit-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 18px 0 12px 3px;
+}
+.workout-edit-top b, .exercise-picker .settings-popup-title { font-size: 1.2rem; }
+.workout-edit-top .primary {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: .9rem;
+}
+.workout-editing > .workout-machine-grid,
+.exercise-picker .workout-machine-grid {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+.workout-editing > .workout-machine-grid { margin-bottom: 12px; }
+.workout-add {
+  min-height: 56px;
+  margin-bottom: max(20px, env(safe-area-inset-bottom));
+}
+.workout-machine-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.workout-machine-tile > small:has(svg) { color: var(--accent); }
+.workout-machine-tile > small { text-transform: lowercase; }
+div.workout-machine-tile { cursor: default; }
+.workout-remove {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: white;
+}
+.workout-remove svg, .exercise-picker-plus {
+  width: 30px;
+  height: 30px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #e93850;
+  box-shadow: 0 2px 6px #0003;
+}
+.exercise-picker {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 720px);
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 26px 26px 0 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.exercise-picker::backdrop {
+  background: #000a;
+  backdrop-filter: blur(2px);
+}
+.exercise-picker-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 87dvh;
+  padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+  gap: 14px;
+}
+.exercise-picker-sheet::before {
+  content: "";
+  align-self: center;
+  width: 42px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.exercise-picker-sheet .settings-popup-title button {
+  flex: none;
+  border-radius: 50%;
+}
+.exercise-picker-search { position: relative; }
+.exercise-picker-search svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.exercise-picker-search input { min-height: 44px; padding-left: 40px; }
+.exercise-picker-search input::placeholder { color: var(--muted); }
+.exercise-picker .workout-machine-name { margin: 10px 10px 2px; }
+.exercise-picker-plus {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 5px;
+  border: 1px solid var(--accent-border);
+  color: var(--accentText);
+  background: var(--accent);
+}
+
+.machine-series {
+  display: block;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.workout-machine-tile > .machine-series { margin: 0 12px 6px; }
+.exercise-picker-sheet > select { width: 100%; min-height: 44px; }
+.replace-hint { font-size: .85rem; }
+.replace-hint p { margin: 4px 0 0; color: var(--muted); }
+.machine-replace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.machine-replace svg { flex: none; }
+.workout-machine-tile > .machine-replace { margin: 10px 8px 0; }
+.plan-exercise > .machine-replace { width: 100%; margin-bottom: 10px; }

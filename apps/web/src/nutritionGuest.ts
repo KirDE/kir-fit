@@ -1,10 +1,12 @@
 import type {
+  MealAnalysis,
+  PhotoAnalysisJob,
   Nutrients,
   NutritionDay,
   NutritionEntry,
   NutritionItem,
 } from "./types";
-import { emptyNutrients, scaleNutrients, sumItems } from "./nutrition";
+import { analysisHeaders, deletePhotoAnalysis, emptyNutrients, localDate, scaleNutrients, sumItems } from "./nutrition";
 
 const KEY = "kirfit_guest_nutrition_v1";
 
@@ -124,8 +126,68 @@ const normalizedEntry = (value: Partial<NutritionEntry>, id?: string) => {
     assumptions: value.assumptions || [],
     uncertainty: value.uncertainty || null,
     originalAnalysis: value.originalAnalysis,
+    sourceAnalysisId: value.sourceAnalysisId,
+    analysisRound: value.analysisRound,
+    manuallyEdited: value.manuallyEdited,
   } satisfies NutritionEntry;
 };
+
+// The analysis ID and the meal are written together. A reload or a repeated
+// status response cannot leave an unlinked meal behind.
+export function saveGuestEstimate(job: PhotoAnalysisJob, analysis: MealAnalysis) {
+  const state = load();
+  const index = state.entries.findIndex((entry) => entry.sourceAnalysisId === job.analysisId);
+  const existing = state.entries[index];
+  if (existing && (existing.manuallyEdited || (existing.analysisRound ?? 0) >= analysis.clarificationRound))
+    return existing;
+
+  const created = new Date(job.createdAt);
+  const occurredAt = job.occurredOn && job.occurredOn !== localDate(created)
+    ? new Date(`${job.occurredOn}T12:00:00`).toISOString()
+    : job.createdAt;
+  const entry = normalizedEntry({
+    ...existing,
+    occurredAt: existing?.occurredAt || occurredAt,
+    title: analysis.title,
+    items: analysis.items,
+    assumptions: analysis.assumptions,
+    uncertainty: analysis.uncertainty,
+    sourceAnalysisId: job.analysisId,
+    analysisRound: analysis.clarificationRound,
+    originalAnalysis: { ...analysis, providerResult: undefined, thumbnailUrl: undefined },
+  }, existing?.id);
+  if (existing) state.entries[index] = entry;
+  else state.entries.push(entry);
+  save(state);
+  return entry;
+}
+
+export async function retainGuestThumbnail(job: PhotoAnalysisJob, entry: NutritionEntry) {
+  let saved = entry;
+  if (job.thumbnailUrl && !entry.thumbnailUrl?.startsWith("data:")) {
+    const response = await fetch(job.thumbnailUrl, { headers: analysisHeaders() });
+    if (!response.ok) throw new Error("thumbnail-unavailable");
+    const bytes = await response.arrayBuffer();
+    if (!bytes.byteLength) throw new Error("thumbnail-empty");
+    const thumbnailUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([bytes], { type: "image/jpeg" }));
+    });
+    // The user may have edited or deleted the meal while the download ran.
+    const state = load();
+    const current = state.entries.find((item) => item.id === entry.id);
+    if (!current) return;
+    current.thumbnailUrl = thumbnailUrl;
+    save(state);
+    saved = current;
+  }
+  // Corrections use the temporary structured result, never the photo.
+  if (saved.manuallyEdited) await deletePhotoAnalysis(job.analysisId);
+  else if (job.thumbnailUrl) await deletePhotoAnalysis(job.analysisId, true);
+  return saved.thumbnailUrl;
+}
 
 const dayFor = (state: GuestNutritionState, date: string): NutritionDay => {
   const entries = state.entries.filter((entry) => {
@@ -179,7 +241,10 @@ export async function guestNutritionApi(path: string, init: RequestInit = {}) {
   if (path === "/nutrition/entries" && method === "GET")
     return state.entries;
   if (path === "/nutrition/entries" && method === "POST") {
-    const entry = normalizedEntry(parseBody(init));
+    const body = parseBody(init);
+    const existing = body.analysisId && state.entries.find((item) => item.sourceAnalysisId === body.analysisId);
+    if (existing) return existing;
+    const entry = normalizedEntry({ ...body, sourceAnalysisId: body.analysisId });
     if (entry.consumedPercent === 0) throw new Error("zero-consumption");
     state.entries.push(entry);
     save(state);
@@ -194,6 +259,10 @@ export async function guestNutritionApi(path: string, init: RequestInit = {}) {
       state.entries[index].id,
     );
     if (entry.consumedPercent === 0) throw new Error("zero-consumption");
+    if (entry.sourceAnalysisId) {
+      entry.manuallyEdited = true;
+      entry.originalAnalysis = undefined;
+    }
     state.entries[index] = entry;
     save(state);
     return entry;

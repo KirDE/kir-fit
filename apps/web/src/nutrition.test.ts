@@ -67,10 +67,14 @@ describe("meal analysis normalization", () => {
         }],
         assumptions: [],
         clarificationQuestions: [],
+        sources: [{ title: "Knorr product page", url: "https://example.com/knorr" }],
       },
     });
 
     expect(normalized.title).toBe("Крем-суп из спаржи Knorr");
+    expect(normalized.sources).toEqual([
+      { title: "Knorr product page", url: "https://example.com/knorr" },
+    ]);
   });
 });
 
@@ -150,6 +154,7 @@ describe("nutrition calculations", () => {
       if (init?.body instanceof FormData) {
         expect(init.body.get("image")).toBeTruthy();
         expect(init.body.get("photo")).toBeNull();
+        expect(init.body.get("occurredOn")).toBe("2026-09-04");
         return new Response(
           JSON.stringify({
             analysisId: "7ed9bb35-40ab-4fe4-a78f-2cafb9d2381e",
@@ -170,6 +175,7 @@ describe("nutrition calculations", () => {
       new File([new Uint8Array([0xff, 0xd8, 0xff])], "meal.jpg", {
         type: "image/jpeg",
       }),
+      "2026-09-04",
     );
     await saveNutritionEntry({
       ...meal,

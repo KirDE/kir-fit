@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
+  CircleAlert,
+  CircleHelp,
   Clock3,
   ChevronLeft,
   ChevronRight,
@@ -8,24 +10,28 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Utensils,
   X,
 } from "lucide-react";
 import { getLanguage } from "./i18n";
-import { token } from "./api";
+import { isGuest } from "./api";
+import { retainGuestThumbnail, saveGuestEstimate } from "./nutritionGuest";
 import {
   analyzeMeal,
+  analyzeMealText,
   analysisHeaders,
   clarifyMeal,
   deletePhotoAnalysis,
-  finalizePhotoAnalysis,
   deleteNutritionEntry,
   emptyNutrients,
   localDate,
   moveLocalDate,
   nutritionDay,
   photoAnalysisJobs,
+  roundNutrient,
+  retryMealText,
   saveNutritionEntry,
   sumItems,
 } from "./nutrition";
@@ -42,6 +48,10 @@ const copy = {
   en: {
     nutrition: "Nutrition",
     today: "Today",
+    yesterday: "Yesterday",
+    backToToday: "Back to today",
+    previousDay: "Previous day",
+    nextDay: "Next day",
     addFood: "Add food",
     protein: "Protein",
     calories: "Calories",
@@ -57,15 +67,22 @@ const copy = {
     camera: "Take photo",
     gallery: "Choose photo",
     manual: "Enter manually",
+    recognizeText: "Estimate from description",
+    recognizingText: "Estimating…",
+    textHint: "Describe the dish, ingredients or restaurant item",
+    textAnalysisFailed: "Could not estimate this description. You can still enter values manually.",
     analyzing: "Estimating food and portions…",
     queued: "Photo added. Analysis continues in the background.",
     processing: "Analysis in progress",
+    ready: "Ready",
+    optionalQuestions: "Optional questions",
     answerQuestions: "Answer questions",
     reviewEstimate: "Review estimate",
     analysisFailedShort: "Analysis failed — enter manually",
     queuedHint: "You can close Fit and return later.",
     cancelAnalysis: "Delete pending photo",
-    estimated: "Estimated from a photo — review before saving.",
+    estimated: "Recognized from the photo.",
+    estimatedFromText: "Recognized from the description.",
     privatePhoto: "Your photo is processed privately and is not published.",
     analysisFailed: "Photo analysis is unavailable. You can enter the meal manually.",
     offlinePhoto: "Photo analysis needs an internet connection. Manual entry still works.",
@@ -74,9 +91,15 @@ const copy = {
     questions: "A few details will improve the estimate",
     other: "Other",
     answer: "Your answer",
+    comment: "Comment",
+    commentPlaceholder: "Add any details that may improve the estimate",
+    correction: "Correct with AI",
+    correctionPlaceholder: "Describe what should be corrected or added",
     continue: "Update estimate",
     editDirectly: "Edit manually",
     review: "Review meal",
+    details: "Meal details",
+    saveChanges: "Save changes",
     mealName: "Meal name",
     foodName: "Food",
     grams: "Estimated grams",
@@ -84,6 +107,7 @@ const copy = {
     fullServing: "Values for the full photographed serving",
     assumptions: "Assumptions",
     uncertainty: "Uncertainty",
+    sources: "Sources",
     addItem: "Add food item",
     save: "Save to journal",
     discardZero: "0% does not add anything. Close this form to discard it.",
@@ -95,6 +119,9 @@ const copy = {
     delete: "Delete",
     deleteTitle: "Delete this meal?",
     deleteText: "Daily totals will update immediately. This cannot be undone.",
+    deletePhotoTitle: "Delete this photo analysis?",
+    deletePhotoText: "The estimate and private photo will be deleted. This cannot be undone.",
+    deleteFailed: "Could not delete this item. Try again.",
     cancel: "Cancel",
     saveFailed: "Could not save the meal. Your changes remain on this screen.",
     loadFailed: "Could not load nutrition data.",
@@ -105,6 +132,10 @@ const copy = {
   de: {
     nutrition: "Ernährung",
     today: "Heute",
+    yesterday: "Gestern",
+    backToToday: "Zurück zu heute",
+    previousDay: "Vorheriger Tag",
+    nextDay: "Nächster Tag",
     addFood: "Essen hinzufügen",
     protein: "Protein",
     calories: "Kalorien",
@@ -120,15 +151,22 @@ const copy = {
     camera: "Foto aufnehmen",
     gallery: "Foto auswählen",
     manual: "Manuell eingeben",
+    recognizeText: "Aus Beschreibung schätzen",
+    recognizingText: "Wird geschätzt…",
+    textHint: "Gericht, Zutaten oder Restaurantprodukt beschreiben",
+    textAnalysisFailed: "Diese Beschreibung konnte nicht geschätzt werden. Du kannst die Werte weiterhin manuell eingeben.",
     analyzing: "Lebensmittel und Portionen werden geschätzt…",
     queued: "Foto hinzugefügt. Die Analyse läuft im Hintergrund weiter.",
     processing: "Analyse läuft",
+    ready: "Fertig",
+    optionalQuestions: "Optionale Fragen",
     answerQuestions: "Fragen beantworten",
     reviewEstimate: "Schätzung prüfen",
     analysisFailedShort: "Analyse fehlgeschlagen — manuell eingeben",
     queuedHint: "Du kannst Fit schließen und später zurückkehren.",
     cancelAnalysis: "Ausstehendes Foto löschen",
-    estimated: "Vom Foto geschätzt — vor dem Speichern prüfen.",
+    estimated: "Aus dem Foto erkannt.",
+    estimatedFromText: "Aus der Beschreibung erkannt.",
     privatePhoto: "Das Foto wird privat verarbeitet und nicht veröffentlicht.",
     analysisFailed: "Die Fotoanalyse ist nicht verfügbar. Du kannst das Essen manuell eingeben.",
     offlinePhoto: "Die Fotoanalyse benötigt Internet. Manuelle Eingabe funktioniert weiterhin.",
@@ -137,9 +175,15 @@ const copy = {
     questions: "Ein paar Details verbessern die Schätzung",
     other: "Andere",
     answer: "Deine Antwort",
+    comment: "Kommentar",
+    commentPlaceholder: "Weitere Details zur Verbesserung der Schätzung",
+    correction: "Mit KI korrigieren",
+    correctionPlaceholder: "Beschreibe, was korrigiert oder ergänzt werden soll",
     continue: "Schätzung aktualisieren",
     editDirectly: "Manuell bearbeiten",
     review: "Mahlzeit prüfen",
+    details: "Details der Mahlzeit",
+    saveChanges: "Änderungen speichern",
     mealName: "Name der Mahlzeit",
     foodName: "Lebensmittel",
     grams: "Geschätzte Gramm",
@@ -147,6 +191,7 @@ const copy = {
     fullServing: "Werte für die vollständig fotografierte Portion",
     assumptions: "Annahmen",
     uncertainty: "Unsicherheit",
+    sources: "Quellen",
     addItem: "Lebensmittel hinzufügen",
     save: "Im Tagebuch speichern",
     discardZero: "0 % wird nicht erfasst. Schließe das Formular zum Verwerfen.",
@@ -158,6 +203,9 @@ const copy = {
     delete: "Löschen",
     deleteTitle: "Diese Mahlzeit löschen?",
     deleteText: "Die Tagessumme wird sofort aktualisiert. Dies kann nicht rückgängig gemacht werden.",
+    deletePhotoTitle: "Diese Fotoanalyse löschen?",
+    deletePhotoText: "Die Schätzung und das private Foto werden gelöscht. Dies kann nicht rückgängig gemacht werden.",
+    deleteFailed: "Dieser Eintrag konnte nicht gelöscht werden. Versuche es erneut.",
     cancel: "Abbrechen",
     saveFailed: "Die Mahlzeit konnte nicht gespeichert werden. Deine Änderungen bleiben erhalten.",
     loadFailed: "Ernährungsdaten konnten nicht geladen werden.",
@@ -168,6 +216,10 @@ const copy = {
   ru: {
     nutrition: "Питание",
     today: "Сегодня",
+    yesterday: "Вчера",
+    backToToday: "Вернуться к сегодня",
+    previousDay: "Предыдущий день",
+    nextDay: "Следующий день",
     addFood: "Добавить еду",
     protein: "Белок",
     calories: "Калории",
@@ -183,15 +235,22 @@ const copy = {
     camera: "Сфотографировать",
     gallery: "Выбрать фото",
     manual: "Ввести вручную",
+    recognizeText: "Распознать по описанию",
+    recognizingText: "Распознаю…",
+    textHint: "Опишите блюдо, ингредиенты или позицию из ресторана",
+    textAnalysisFailed: "Не удалось оценить блюдо по описанию. Значения можно ввести вручную.",
     analyzing: "Оцениваю состав и размер порций…",
     queued: "Фото добавлено. Анализ продолжается в фоне.",
     processing: "Идёт анализ",
+    ready: "Готово",
+    optionalQuestions: "Есть уточняющие вопросы",
     answerQuestions: "Ответить на вопросы",
     reviewEstimate: "Проверить оценку",
     analysisFailedShort: "Не удалось распознать — ввести вручную",
     queuedHint: "Fit можно закрыть и вернуться позже.",
     cancelAnalysis: "Удалить необработанное фото",
-    estimated: "Оценка по фотографии — проверьте перед сохранением.",
+    estimated: "Распознано по фотографии.",
+    estimatedFromText: "Распознано по описанию.",
     privatePhoto: "Фото обрабатывается приватно и нигде не публикуется.",
     analysisFailed: "Анализ фото недоступен. Можно ввести блюдо вручную.",
     offlinePhoto: "Для анализа фото нужен интернет. Ручной ввод продолжает работать.",
@@ -200,9 +259,15 @@ const copy = {
     questions: "Несколько деталей сделают оценку точнее",
     other: "Другое",
     answer: "Ваш ответ",
+    comment: "Комментарий",
+    commentPlaceholder: "Добавьте любые уточнения для более точной оценки",
+    correction: "Скорректировать с ИИ",
+    correctionPlaceholder: "Напишите, что нужно исправить или дополнить",
     continue: "Обновить оценку",
     editDirectly: "Исправить вручную",
     review: "Проверка блюда",
+    details: "Детали блюда",
+    saveChanges: "Сохранить изменения",
     mealName: "Название блюда",
     foodName: "Продукт",
     grams: "Примерный вес, г",
@@ -210,6 +275,7 @@ const copy = {
     fullServing: "Значения для всей порции на фото",
     assumptions: "Предположения",
     uncertainty: "Неопределённость",
+    sources: "Источники",
     addItem: "Добавить продукт",
     save: "Сохранить в дневник",
     discardZero: "0% ничего не добавит. Закройте форму, чтобы отменить.",
@@ -221,6 +287,9 @@ const copy = {
     delete: "Удалить",
     deleteTitle: "Удалить приём пищи?",
     deleteText: "Итоги дня обновятся сразу. Действие нельзя отменить.",
+    deletePhotoTitle: "Удалить анализ фотографии?",
+    deletePhotoText: "Оценка и приватная фотография будут удалены. Действие нельзя отменить.",
+    deleteFailed: "Не удалось удалить. Попробуйте ещё раз.",
     cancel: "Отмена",
     saveFailed: "Не удалось сохранить еду. Изменения остались на экране.",
     loadFailed: "Не удалось загрузить данные питания.",
@@ -233,34 +302,11 @@ const copy = {
 type NutritionMessage = keyof (typeof copy)["en"];
 const nt = (key: NutritionMessage) => copy[getLanguage()][key];
 
-const GUEST_ANALYSIS_LINKS_KEY = "kirfit_guest_nutrition_analysis_links_v1";
-type GuestAnalysisLink = { entryId: string; signature: string };
-const readGuestAnalysisLinks = (): Record<string, GuestAnalysisLink> => {
-  try {
-    return JSON.parse(localStorage.getItem(GUEST_ANALYSIS_LINKS_KEY) || "{}");
-  } catch {
-    return {};
-  }
+type PendingPhotoUpload = {
+  id: string;
+  previewUrl: string;
+  occurredOn: string;
 };
-const writeGuestAnalysisLinks = (links: Record<string, GuestAnalysisLink>) =>
-  localStorage.setItem(GUEST_ANALYSIS_LINKS_KEY, JSON.stringify(links));
-const analysisSignature = (job: PhotoAnalysisJob) => JSON.stringify([
-  job.metadata?.clarificationRound || 0,
-  job.result || job.analysis,
-]);
-
-async function localThumbnail(src?: string) {
-  if (!src) return null;
-  const response = await fetch(src, { headers: analysisHeaders() });
-  if (!response.ok) return null;
-  const blob = await response.blob();
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
 
 const emptyItem = (): NutritionItem => ({
   id: crypto.randomUUID(),
@@ -276,6 +322,11 @@ const boundedAiText = (value: unknown, fallback: string, maxLength: number) => {
   const text = typeof value === "string" ? value.trim() : "";
   return (text || fallback).slice(0, maxLength).trim();
 };
+
+const plainQuestionText = (value: unknown) =>
+  boundedAiText(value, "Question", 300)
+    .replace(/\*\*/gu, "")
+    .replace(/^\s*(?:обязательно|required|erforderlich)\s*:\s*/iu, "");
 
 const MAX_MEAL_TITLE_LENGTH = 72;
 const photoDescriptionPrefix = /^(?:на (?:этом )?(?:фото|фотографии|изображении)\s+(?:изображ(?:е|ё)н(?:а|о|ы)?|вид(?:ен|на|но|ны))|(?:this |the )?(?:photo|image)\s+(?:shows|depicts)|(?:auf (?:dem|diesem) foto (?:ist|sind)|das foto zeigt))(?=[\s,:-]|$)[\s,:-]*/iu;
@@ -329,7 +380,7 @@ export const normalizeMealAnalysis = (raw: MealAnalysis | any): MealAnalysis => 
     questions: (value.questions || value.clarificationQuestions || []).map(
       (question: any) => ({
         id: question.id || crypto.randomUUID(),
-        text: question.text || question.question,
+        text: plainQuestionText(question.text || question.question),
         choices: question.choices || question.options || [],
         allowFreeText: true,
       }),
@@ -338,28 +389,124 @@ export const normalizeMealAnalysis = (raw: MealAnalysis | any): MealAnalysis => 
       value.clarificationRound || raw.metadata?.clarificationRound || 0,
     thumbnailUrl: raw.thumbnailUrl || value.thumbnailUrl,
     providerResult: value,
+    sources: (value.sources || [])
+      .filter((source: any) =>
+        typeof source?.title === "string" &&
+        typeof source?.url === "string" &&
+        /^https?:\/\//i.test(source.url),
+      )
+      .slice(0, 10)
+      .map((source: any) => ({ title: source.title, url: source.url })),
   };
 };
 
-export function NutritionDashboardCard({ open }: { open: () => void }) {
+const photoJobsForDate = (jobs: PhotoAnalysisJob[], date: string) =>
+  jobs.filter((job) => (job.occurredOn || localDate(new Date(job.createdAt))) === date);
+
+const nutritionTotalsWithPhotoJobs = (
+  day: NutritionDay | undefined,
+  jobs: PhotoAnalysisJob[],
+  date: string,
+) => {
+  const totals = { ...(day?.totals || emptyNutrients()) };
+  for (const job of photoJobsForDate(jobs, date)) {
+    if (!job.result && !job.analysis) continue;
+    if (day?.entries.some((entry) =>
+      entry.id === job.entryId || entry.sourceAnalysisId === job.analysisId)) continue;
+    const estimate = sumItems(normalizeMealAnalysis(job).items);
+    totals.calories += estimate.calories;
+    totals.proteinGrams += estimate.proteinGrams;
+    totals.fatGrams += estimate.fatGrams;
+    totals.carbsGrams += estimate.carbsGrams;
+    totals.fiberGrams += estimate.fiberGrams;
+  }
+  return totals;
+};
+
+function useNutritionDay(date: string) {
   const [day, setDay] = useState<NutritionDay>();
+  const [jobs, setJobs] = useState<PhotoAnalysisJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const load = (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    setRevision((value) => value + 1);
+  };
+
   useEffect(() => {
-    nutritionDay(localDate()).then(setDay).catch(() => undefined);
-  }, []);
+    let cancelled = false;
+    const guest = isGuest();
+    const refresh = async () => {
+      // Read the day after the jobs so the snapshot includes entries
+      // committed before the server reported completion.
+      const fetched = await photoAnalysisJobs().catch(() => []);
+      if (cancelled || guest !== isGuest()) return;
+      const nextJobs: PhotoAnalysisJob[] = [];
+      for (const job of fetched) {
+        if (!guest || job.status === "processing" || !(job.result || job.analysis)) {
+          nextJobs.push(job);
+          continue;
+        }
+        const analysis = normalizeMealAnalysis(job);
+        const entry = saveGuestEstimate(job, analysis);
+        // A failed download or local write leaves the private thumbnail
+        // intact for a retry. Never replace a manual edit with a late result.
+        if (job.thumbnailUrl || entry.manuallyEdited) {
+          void retainGuestThumbnail(job, entry).then((thumbnailUrl) => {
+            if (cancelled || !thumbnailUrl || thumbnailUrl === entry.thumbnailUrl) return;
+            setJobs((current) => current.map((item) => item.analysisId === job.analysisId
+              ? { ...item, thumbnailUrl } : item));
+          }).catch(() => undefined);
+        }
+        if (!entry.manuallyEdited && (entry.analysisRound ?? 0) <= analysis.clarificationRound)
+          nextJobs.push({ ...job, entryId: entry.id, thumbnailUrl: entry.thumbnailUrl });
+      }
+      const nextDay = await nutritionDay(date);
+      if (cancelled) return;
+      setDay(nextDay);
+      setJobs(nextJobs.flatMap((job) => {
+        const linked = nextDay.entries.find((entry) => entry.sourceAnalysisId === job.analysisId);
+        if (linked?.manuallyEdited) return [];
+        return [{
+          ...job,
+          entryId: job.entryId || linked?.id,
+          thumbnailUrl: linked?.thumbnailUrl || job.thumbnailUrl,
+        }];
+      }));
+      setError("");
+    };
+    void refresh()
+      .catch(() => { if (!cancelled) setError(nt("loadFailed")); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [date, revision]);
+
+  useEffect(() => {
+    if (!jobs.some((job) => job.status === "processing")) return;
+    const timer = window.setTimeout(() => load(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [jobs]);
+  return { day, jobs, setJobs, loading: loading || (!error && day?.date !== date), error, load };
+}
+
+export function NutritionDashboardCard({ open }: { open: () => void }) {
+  const { day, jobs } = useNutritionDay(localDate());
   if (!day) return null;
+  const totals = nutritionTotalsWithPhotoJobs(day, jobs, localDate());
   const percent = day.proteinTarget
-    ? Math.round((day.totals.proteinGrams / day.proteinTarget) * 100)
+    ? Math.round((totals.proteinGrams / day.proteinTarget) * 100)
     : 0;
-  const difference = Math.round(day.proteinTarget - day.totals.proteinGrams);
+  const difference = Math.round(day.proteinTarget - totals.proteinGrams);
   return (
     <button className="nutrition-dashboard-card" onClick={open}>
       <span>{nt("protein")}</span>
       <strong>
-        {day.totals.proteinGrams} / {day.proteinTarget || "—"} {nt("gramShort")}
+        {roundNutrient(totals.proteinGrams, "proteinGrams")} / {day.proteinTarget || "—"} {nt("gramShort")}
       </strong>
       <i><b style={{ width: `${Math.min(100, percent)}%` }} /></i>
       <small>
-        {percent}% · {day.totals.calories} kcal
+        {percent}% · {totals.calories} kcal
         {day.proteinTarget > 0 &&
           ` · ${Math.abs(difference)} ${nt("gramShort")} ${difference >= 0 ? nt("remaining") : nt("excess")}`}
       </small>
@@ -370,116 +517,79 @@ export function NutritionDashboardCard({ open }: { open: () => void }) {
 
 export function Nutrition() {
   const [date, setDate] = useState(localDate());
-  const [day, setDay] = useState<NutritionDay>();
-  const [jobs, setJobs] = useState<PhotoAnalysisJob[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { day, jobs, setJobs, loading, error, load } = useNutritionDay(date);
+  const [pendingUploads, setPendingUploads] = useState<PendingPhotoUpload[]>([]);
+  const [uploadError, setUploadError] = useState("");
   const [editor, setEditor] = useState<NutritionEntry | PhotoAnalysisJob | "new">();
-  const [deleteTarget, setDeleteTarget] = useState<NutritionEntry>();
-  const [guestLinks, setGuestLinks] = useState(readGuestAnalysisLinks);
-  const guestSaving = useRef(new Set<string>());
-  const load = () => {
-    setLoading(true);
-    setError("");
-    Promise.all([nutritionDay(date), photoAnalysisJobs().catch(() => [])])
-      .then(([nextDay, nextJobs]) => { setDay(nextDay); setJobs(nextJobs); })
-      .catch(() => setError(nt("loadFailed")))
-      .finally(() => setLoading(false));
-  };
-  useEffect(load, [date]);
-  useEffect(() => {
-    if (token()) return;
-    let cancelled = false;
-    jobs.forEach((job) => {
-      if (job.status === "processing" || !(job.result || job.analysis)) return;
-      const signature = analysisSignature(job);
-      const link = guestLinks[job.analysisId];
-      if (link?.signature === signature || guestSaving.current.has(job.analysisId)) return;
-      guestSaving.current.add(job.analysisId);
-      const analysis = normalizeMealAnalysis(job);
-      void (async () => {
-        try {
-          const thumbnailUrl = link ? undefined : await localThumbnail(analysis.thumbnailUrl);
-          const full = sumItems(analysis.items);
-          const saved = await saveNutritionEntry({
-            id: link?.entryId,
-            occurredAt: job.createdAt || new Date().toISOString(),
-            mealType: "snack",
-            title: analysis.title,
-            consumedPercent: 100,
-            items: analysis.items,
-            ...full,
-            thumbnailUrl: thumbnailUrl || undefined,
-            assumptions: analysis.assumptions,
-            uncertainty: analysis.uncertainty,
-            originalAnalysis: analysis,
-          });
-          const nextLinks = {
-            ...readGuestAnalysisLinks(),
-            [job.analysisId]: { entryId: saved.id, signature },
-          };
-          writeGuestAnalysisLinks(nextLinks);
-          if (!cancelled) setGuestLinks(nextLinks);
-          if (!analysis.questions.length || analysis.clarificationRound >= 1) {
-            const deleted = await deletePhotoAnalysis(job.analysisId)
-              .then(() => true)
-              .catch(() => false);
-            if (deleted) {
-              const remaining = { ...nextLinks };
-              delete remaining[job.analysisId];
-              writeGuestAnalysisLinks(remaining);
-              if (!cancelled) setGuestLinks(remaining);
-            }
-          }
-          const [nextDay, nextJobs] = await Promise.all([
-            nutritionDay(date),
-            photoAnalysisJobs().catch(() => []),
-          ]);
-          if (!cancelled) {
-            setDay(nextDay);
-            setJobs(nextJobs);
-          }
-        } finally {
-          guestSaving.current.delete(job.analysisId);
-        }
-      })().catch(() => undefined);
-    });
-    return () => { cancelled = true; };
-  }, [date, guestLinks, jobs]);
-  useEffect(() => {
-    if (!jobs.some((job) => job.status === "processing")) return;
-    const timer = window.setInterval(() => {
-      Promise.all([photoAnalysisJobs(), nutritionDay(date)])
-        .then(([nextJobs, nextDay]) => { setJobs(nextJobs); setDay(nextDay); })
-        .catch(() => undefined);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [date, jobs]);
+  const [deleteTarget, setDeleteTarget] = useState<NutritionEntry | PhotoAnalysisJob>();
+  const visibleJobs = useMemo(
+    () => photoJobsForDate(jobs, date),
+    [date, jobs],
+  );
+  const displayedTotals = useMemo(
+    () => nutritionTotalsWithPhotoJobs(day, jobs, date),
+    [date, day, jobs],
+  );
   const percent = day?.proteinTarget
-    ? Math.round((day.totals.proteinGrams / day.proteinTarget) * 100)
+    ? Math.round((displayedTotals.proteinGrams / day.proteinTarget) * 100)
     : 0;
   const difference = Math.round(
-    (day?.proteinTarget || 0) - (day?.totals.proteinGrams || 0),
-  );
-  const visibleJobs = useMemo(
-    () => jobs.map((job) => ({
-      ...job,
-      entryId: job.entryId || guestLinks[job.analysisId]?.entryId,
-    })),
-    [guestLinks, jobs],
+    (day?.proteinTarget || 0) - displayedTotals.proteinGrams,
   );
   const grouped = useMemo(
-    () => {
-      const linkedEntryIds = new Set(visibleJobs.map((job) => job.entryId).filter(Boolean));
-      return (["breakfast", "lunch", "dinner", "snack"] as const)
+    () =>
+      (["breakfast", "lunch", "dinner", "snack"] as const)
         .map((type) => ({
           type,
-          entries: day?.entries.filter((entry) => entry.mealType === type && !linkedEntryIds.has(entry.id)) || [],
+          entries: day?.entries.filter((entry) =>
+            entry.mealType === type && !visibleJobs.some((job) => job.entryId === entry.id)) || [],
         }))
-        .filter((group) => group.entries.length);
-    },
+        .filter((group) => group.entries.length),
     [day, visibleJobs],
   );
+  const queueTextAnalysis = (
+    description: string,
+    retryJob?: PhotoAnalysisJob,
+  ) => {
+    const trimmed = description.trim();
+    setEditor(undefined);
+    setUploadError("");
+    if (retryJob && retryJob.failureCode !== "client_queue_failed") {
+      setJobs((current) => current.map((job) => job.analysisId === retryJob.analysisId
+        ? { ...job, status: "processing", failureCode: undefined, message: undefined }
+        : job));
+      void retryMealText(retryJob.analysisId)
+        .then((queued) => setJobs((current) => current.map((job) =>
+          job.analysisId === retryJob.analysisId ? queued : job)))
+        .catch(() => setJobs((current) => current.map((job) =>
+          job.analysisId === retryJob.analysisId
+            ? { ...job, status: "manual_required", failureCode: "client_queue_failed", message: nt("textAnalysisFailed"), retryable: true }
+            : job)));
+      return;
+    }
+    const temporaryId = `text-${crypto.randomUUID()}`;
+    const optimistic: PhotoAnalysisJob = {
+      analysisId: temporaryId,
+      status: "processing",
+      sourceKind: "text",
+      description: trimmed,
+      occurredOn: date,
+      createdAt: new Date().toISOString(),
+    };
+    setJobs((current) => [
+      optimistic,
+      ...current.filter((job) => job.analysisId !== retryJob?.analysisId),
+    ]);
+    void analyzeMealText(trimmed, date)
+      .then((queued) => setJobs((current) => [
+        queued,
+        ...current.filter((job) => job.analysisId !== temporaryId && job.analysisId !== queued.analysisId),
+      ]))
+      .catch(() => setJobs((current) => current.map((job) =>
+        job.analysisId === temporaryId
+          ? { ...job, status: "manual_required", failureCode: "client_queue_failed", message: nt("textAnalysisFailed"), retryable: true }
+          : job)));
+  };
   return (
     <section className="nutrition-page">
       <header>
@@ -487,12 +597,15 @@ export function Nutrition() {
         <div className="brandmark"><Utensils /></div>
       </header>
       <div className="nutrition-date-nav" aria-label={nt("nutrition")}>
-        <button aria-label="Previous day" onClick={() => setDate(moveLocalDate(date, -1))}><ChevronLeft /></button>
-        <button onClick={() => setDate(localDate())} disabled={date === localDate()}>{nt("today")}</button>
-        <button aria-label="Next day" onClick={() => setDate(moveLocalDate(date, 1))} disabled={date >= localDate()}><ChevronRight /></button>
+        <button aria-label={nt("previousDay")} onClick={() => setDate(moveLocalDate(date, -1))}><ChevronLeft /></button>
+        <button className="nutrition-date-current" onClick={() => setDate(localDate())} disabled={date === localDate()}>
+          <strong>{formatRelativeDay(date)}</strong>
+          {date !== localDate() && <small>{nt("backToToday")}</small>}
+        </button>
+        <button aria-label={nt("nextDay")} onClick={() => setDate(moveLocalDate(date, 1))} disabled={date >= localDate()}><ChevronRight /></button>
       </div>
       {loading ? <div className="nutrition-loading" aria-busy="true">…</div> : error ? (
-        <div className="card error"><p>{error}</p><button onClick={load}>{nt("retry")}</button></div>
+        <div className="card error"><p>{error}</p><button onClick={() => load()}>{nt("retry")}</button></div>
       ) : day && (
         <>
           <div className={`nutrition-protein ${percent >= 100 ? "reached" : ""}`}>
@@ -500,23 +613,20 @@ export function Nutrition() {
               <span><strong>{percent}%</strong><small>{nt("protein")}</small></span>
             </div>
             <div>
-              <strong>{day.totals.proteinGrams} / {day.proteinTarget || "—"} {nt("gramShort")}</strong>
+              <strong>{roundNutrient(displayedTotals.proteinGrams, "proteinGrams")} / {day.proteinTarget || "—"} {nt("gramShort")}</strong>
               <span>{day.proteinTarget ? `${Math.abs(difference)} ${nt("gramShort")} ${difference >= 0 ? nt("remaining") : nt("excess")}` : nt("noTarget")}</span>
               {percent >= 100 && <em>{percent > 100 ? nt("targetExceeded") : nt("targetReached")}</em>}
             </div>
           </div>
-          <MacroGrid nutrients={day.totals} />
+          <MacroGrid nutrients={displayedTotals} />
           <button className="primary nutrition-add" onClick={() => setEditor("new")}><Plus /> {nt("addFood")}</button>
+          {uploadError && <p className="nutrition-alert error">{uploadError}</p>}
           <div className="nutrition-entries">
+            {pendingUploads.filter((upload) => upload.occurredOn === date).map((upload) => <PendingPhotoUploadCard key={upload.id} upload={upload} />)}
             {visibleJobs.map((job) => <PhotoAnalysisCard
               key={job.analysisId}
               job={job}
               onOpen={() => setEditor(job)}
-              onDelete={async () => {
-                if (job.entryId) await finalizePhotoAnalysis(job.analysisId);
-                else await deletePhotoAnalysis(job.analysisId);
-                load();
-              }}
             />)}
             {grouped.map((group) => (
               <div key={group.type} className="nutrition-meal-group">
@@ -525,69 +635,108 @@ export function Nutrition() {
                   <button className="nutrition-entry" key={entry.id} onClick={() => setEditor(entry)}>
                     {entry.thumbnailUrl ? <PrivateThumbnail src={entry.thumbnailUrl} /> : <span className="nutrition-entry-icon"><Utensils /></span>}
                     <span><b>{entry.title}</b><small>{new Date(entry.occurredAt).toLocaleTimeString(getLanguage(), { hour: "2-digit", minute: "2-digit" })} · {entry.consumedPercent}%</small></span>
-                    <strong>{entry.proteinGrams} {nt("gramShort")}</strong>
-                    <small>{entry.calories} kcal</small>
+                    <strong>{roundNutrient(entry.proteinGrams, "proteinGrams")} {nt("gramShort")}</strong>
+                    <small>{roundNutrient(entry.calories, "calories")} kcal</small>
                   </button>
                 ))}
               </div>
             ))}
-            {!day.entries.length && !jobs.length && <div className="nutrition-empty"><Utensils /><p>{nt("empty")}</p></div>}
+            {!day.entries.length && !visibleJobs.length && !pendingUploads.some((upload) => upload.occurredOn === date) && <div className="nutrition-empty"><Utensils /><p>{nt("empty")}</p></div>}
           </div>
         </>
       )}
       {editor && <MealEditor
-        value={editor !== "new" && "id" in editor ? editor : undefined}
+        value={editor === "new" ? undefined : "id" in editor
+          ? editor
+          : day?.entries.find((entry) => entry.id === editor.entryId)}
         job={editor !== "new" && "analysisId" in editor ? editor : undefined}
         date={date}
         onClose={() => setEditor(undefined)}
-        onQueued={() => { setEditor(undefined); load(); }}
+        onUpload={(file) => {
+          const upload = { id: crypto.randomUUID(), previewUrl: URL.createObjectURL(file), occurredOn: date };
+          setUploadError("");
+          setPendingUploads((current) => [upload, ...current]);
+          setEditor(undefined);
+          void analyzeMeal(file, date)
+            .then(() => load(false))
+            .catch(() => setUploadError(nt("analysisFailed")))
+            .finally(() => {
+              URL.revokeObjectURL(upload.previewUrl);
+              setPendingUploads((current) => current.filter((item) => item.id !== upload.id));
+            });
+        }}
+        onQueued={() => { setEditor(undefined); load(false); }}
+        onTextQueued={(description) => queueTextAnalysis(
+          description,
+          editor !== "new" && "analysisId" in editor && editor.sourceKind === "text"
+            ? editor
+            : undefined,
+        )}
         onSaved={() => { setEditor(undefined); load(); }}
-        onDelete={editor !== "new" && "id" in editor ? () => setDeleteTarget(editor) : undefined}
+        onDelete={editor !== "new" ? () => setDeleteTarget(editor) : undefined}
       />}
-      {deleteTarget && <ConfirmDelete entry={deleteTarget} onCancel={() => setDeleteTarget(undefined)} onDeleted={() => { setDeleteTarget(undefined); setEditor(undefined); load(); }} />}
+      {deleteTarget && <ConfirmDelete target={deleteTarget} onCancel={() => setDeleteTarget(undefined)} onDeleted={() => { setDeleteTarget(undefined); setEditor(undefined); load(); }} />}
     </section>
   );
 }
 
-function PhotoAnalysisCard({ job, onOpen, onDelete }: {
+function PendingPhotoUploadCard({ upload }: { upload: PendingPhotoUpload }) {
+  return <div className="nutrition-entry nutrition-analysis-card processing" aria-live="polite" aria-busy="true">
+    <div className="nutrition-analysis-open nutrition-upload-pending">
+      <img src={upload.previewUrl} alt="" />
+      <span><b>{nt("processing")}</b><small>{nt("analyzing")}</small></span>
+      <RefreshCw className="nutrition-spin" />
+    </div>
+  </div>;
+}
+
+function PhotoAnalysisCard({ job, onOpen }: {
   job: PhotoAnalysisJob;
   onOpen: () => void;
-  onDelete: () => void;
 }) {
   const normalized = job.result || job.analysis
     ? normalizeMealAnalysis(job)
     : undefined;
   const totals = normalized ? sumItems(normalized.items) : undefined;
+  const hasOptionalQuestions = Boolean(
+    normalized?.questions.length &&
+    normalized.clarificationRound < 1 &&
+    job.status !== "processing",
+  );
   const label = job.status === "processing"
     ? nt("processing")
-    : normalized?.questions.length && normalized.clarificationRound < 1
-        ? nt("answerQuestions")
-        : normalized
-          ? nt("reviewEstimate")
-          : nt("analysisFailedShort");
+    : normalized
+      ? nt("ready")
+      : nt("analysisFailedShort");
   return <div className={`nutrition-entry nutrition-analysis-card ${job.status}`}>
     <button className="nutrition-analysis-open" onClick={onOpen}>
       {job.thumbnailUrl
         ? <PrivateThumbnail src={job.thumbnailUrl} />
-        : <span className="nutrition-entry-icon"><Clock3 /></span>}
+        : <span className={`nutrition-entry-icon ${job.status === "manual_required" ? "nutrition-failed-indicator" : ""}`}>
+            {job.status === "manual_required"
+              ? <CircleAlert />
+              : job.sourceKind === "text" && job.status === "completed"
+                ? <Utensils />
+                : <Clock3 />}
+          </span>}
       <span>
-        <b>{normalized?.title || nt("processing")}</b>
+        <b>{normalized?.title || job.description || nt("processing")}</b>
         <small>{label}</small>
         {totals && <small>{Math.round(totals.calories)} kcal · {Math.round(totals.proteinGrams)} {nt("gramShort")} {nt("protein").toLocaleLowerCase()}</small>}
       </span>
-      {job.status === "processing" ? <RefreshCw className="nutrition-spin" /> : <ChevronRight />}
+      {job.status === "processing" ? <RefreshCw className="nutrition-spin" /> : <span className="nutrition-analysis-actions">
+        {hasOptionalQuestions && <span className="nutrition-question-indicator" aria-label={nt("optionalQuestions")} title={nt("optionalQuestions")}><CircleHelp size={17} /></span>}
+        <ChevronRight />
+      </span>}
     </button>
-    <button className="nutrition-analysis-delete" aria-label={nt("cancelAnalysis")} onClick={onDelete}><X /></button>
   </div>;
 }
 
 function PrivateThumbnail({ src }: { src: string }) {
   const [objectUrl, setObjectUrl] = useState<string>();
+  const local = src.startsWith("blob:") || src.startsWith("data:");
   useEffect(() => {
-    if (src.startsWith("blob:") || src.startsWith("data:")) {
-      setObjectUrl(src);
-      return;
-    }
+    if (local) return;
     const controller = new AbortController();
     let createdUrl: string | undefined;
     const headers = analysisHeaders();
@@ -605,9 +754,10 @@ function PrivateThumbnail({ src }: { src: string }) {
       controller.abort();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [src]);
-  return objectUrl ? (
-    <img src={objectUrl} alt="" />
+  }, [src, local]);
+  const image = local ? src : objectUrl;
+  return image ? (
+    <img src={image} alt="" />
   ) : (
     <span className="nutrition-entry-icon"><Utensils /></span>
   );
@@ -618,71 +768,69 @@ function formatDay(date: string) {
   return new Date(year, month - 1, day).toLocaleDateString(getLanguage(), { weekday: "long", day: "numeric", month: "long" });
 }
 
+function formatRelativeDay(date: string) {
+  if (date === localDate()) return nt("today");
+  if (date === moveLocalDate(localDate(), -1)) return nt("yesterday");
+  return formatDay(date);
+}
+
 function MacroGrid({ nutrients }: { nutrients: Nutrients }) {
   return <div className="nutrition-macros">
-    <span><b>{Math.round(nutrients.calories)}</b><small>kcal</small></span>
-    <span><b>{nutrients.fatGrams}</b><small>{nt("fat")}, {nt("gramShort")}</small></span>
-    <span><b>{nutrients.carbsGrams}</b><small>{nt("carbs")}, {nt("gramShort")}</small></span>
-    <span><b>{nutrients.fiberGrams}</b><small>{nt("fiber")}, {nt("gramShort")}</small></span>
+    <span><b>{roundNutrient(nutrients.calories, "calories")}</b><small>kcal</small></span>
+    <span><b>{roundNutrient(nutrients.fatGrams, "fatGrams")}</b><small>{nt("fat")}, {nt("gramShort")}</small></span>
+    <span><b>{roundNutrient(nutrients.carbsGrams, "carbsGrams")}</b><small>{nt("carbs")}, {nt("gramShort")}</small></span>
+    <span><b>{roundNutrient(nutrients.fiberGrams, "fiberGrams")}</b><small>{nt("fiber")}, {nt("gramShort")}</small></span>
   </div>;
 }
 
-function MealEditor({ value, job, date, onClose, onQueued, onSaved, onDelete }: {
+function MealEditor({ value, job, date, onClose, onUpload, onQueued, onTextQueued, onSaved, onDelete }: {
   value?: NutritionEntry;
   job?: PhotoAnalysisJob;
   date: string;
   onClose: () => void;
+  onUpload: (file: File) => void;
   onQueued: () => void;
+  onTextQueued: (description: string) => void;
   onSaved: () => void;
   onDelete?: () => void;
 }) {
   const initialAnalysis = job && (job.result || job.analysis)
     ? normalizeMealAnalysis(job)
     : undefined;
-  const initialStage = value
-    ? "review"
-    : job?.status === "processing"
-      ? "loading"
-      : initialAnalysis?.questions.length && initialAnalysis.clarificationRound < 1
-        ? "questions"
-        : job
-          ? "review"
-          : "choose";
-  const [stage, setStage] = useState<"choose" | "loading" | "questions" | "review">(initialStage);
-  const [analysis, setAnalysis] = useState<MealAnalysis | undefined>(initialAnalysis);
-  const [items, setItems] = useState<NutritionItem[]>(value?.items?.length
+  const initialStage = job?.status === "processing" ? "loading" : value || job ? "review" : "choose";
+  const [stage, setStage] = useState<"choose" | "loading" | "review">(initialStage);
+  const analysis = initialAnalysis;
+  const initialItems = value?.items?.length
     ? structuredClone(value.items)
     : initialAnalysis?.items?.length
       ? structuredClone(initialAnalysis.items)
-      : [emptyItem()]);
-  const [title, setTitle] = useState(value?.title || initialAnalysis?.title || "");
-  const [mealType, setMealType] = useState<NutritionEntry["mealType"]>(value?.mealType || "snack");
+      : [emptyItem()];
+  const [items, setItems] = useState<NutritionItem[]>(initialItems);
+  const baseItems = useRef(initialItems);
+  const [title, setTitle] = useState(value?.title || initialAnalysis?.title || job?.description || "");
+  const mealType: NutritionEntry["mealType"] = value?.mealType || "snack";
   const [consumedPercent, setConsumedPercent] = useState(value?.consumedPercent ?? 100);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [error, setError] = useState(job?.status === "manual_required" && !initialAnalysis ? nt("analysisFailed") : "");
+  const [error, setError] = useState(job?.status === "manual_required" && !initialAnalysis
+    ? nt(job.sourceKind === "text" ? "textAnalysisFailed" : "analysisFailed")
+    : "");
   const [saving, setSaving] = useState(false);
   const galleryRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const chooseFile = async (file?: File) => {
     if (!file) return;
     if (!navigator.onLine) { setError(nt("offlinePhoto")); return; }
-    setError("");
-    try {
-      await analyzeMeal(file);
-      onQueued();
-    } catch (reason: any) {
-      setError(reason.message === "image-too-large" ? nt("tooLarge") : reason.message === "invalid-image" ? nt("invalidImage") : nt("analysisFailed"));
-      setStage("choose");
-    }
+    if (!file.type.startsWith("image/")) { setError(nt("invalidImage")); return; }
+    if (file.size > 10 * 1024 * 1024) { setError(nt("tooLarge")); return; }
+    onUpload(file);
   };
   const full = sumItems(items);
+  const photoResult = Boolean(initialAnalysis || value?.thumbnailUrl || value?.sourceAnalysisId);
   const occurredAt =
     value?.occurredAt ||
-    job?.createdAt ||
-    new Date(`${date}T${new Date().toTimeString().slice(0, 8)}`).toISOString();
+    new Date(`${job?.occurredOn || date}T${new Date().toTimeString().slice(0, 8)}`).toISOString();
   return <div className="nutrition-modal" role="dialog" aria-modal="true" aria-labelledby="meal-editor-title">
     <div className="nutrition-modal-panel">
-      <div className="nutrition-modal-title"><h2 id="meal-editor-title">{stage === "review" ? nt("review") : nt("addFood")}</h2><button aria-label={nt("cancel")} onClick={onClose}><X /></button></div>
+      <div className="nutrition-modal-title"><h2 id="meal-editor-title">{stage === "review" ? nt(photoResult ? "details" : "review") : nt("addFood")}</h2><button aria-label={nt("cancel")} onClick={onClose}><X /></button></div>
       {error && <p className="nutrition-alert error">{error}</p>}
       {stage === "choose" && <div className="nutrition-chooser">
         <input ref={cameraRef} hidden type="file" accept="image/*" capture="environment" onChange={(event) => void chooseFile(event.target.files?.[0])} />
@@ -693,47 +841,190 @@ function MealEditor({ value, job, date, onClose, onQueued, onSaved, onDelete }: 
         <p>{nt("privatePhoto")}</p>
       </div>}
       {stage === "loading" && <div className="nutrition-analyzing" aria-live="polite"><i /><p>{nt("processing")}</p><small>{nt("queuedHint")}</small></div>}
-      {stage === "questions" && analysis && <><div className="nutrition-estimate"><b>{nt("estimated")}</b><MacroGrid nutrients={sumItems(analysis.items)} /></div><Clarifications analysis={analysis} answers={answers} setAnswers={setAnswers} onManual={() => setStage("review")} onContinue={async () => {
-        if (analysis.clarificationRound >= 1) { setStage("review"); return; }
-        setError("");
-        try { await clarifyMeal(analysis, answers); onQueued(); }
-        catch { setError(nt("analysisFailed")); }
-      }} /></>}
       {stage === "review" && <div className="nutrition-review">
-        {analysis && <div className="nutrition-estimate"><b>{nt("estimated")}</b>{analysis.uncertainty && <p><strong>{nt("uncertainty")}:</strong> {analysis.uncertainty}</p>}{analysis.assumptions.length > 0 && <details><summary>{nt("assumptions")}</summary><ul>{analysis.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}</div>}
-        <label>{nt("mealName")}<input value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} /></label>
-        <label>{nt("manual")}<select value={mealType} onChange={(event) => setMealType(event.target.value as NutritionEntry["mealType"])}>{(["breakfast", "lunch", "dinner", "snack"] as const).map(type => <option key={type} value={type}>{nt(type)}</option>)}</select></label>
+        {analysis && <div className="nutrition-estimate"><b>{nt(job?.sourceKind === "text" ? "estimatedFromText" : "estimated")}</b>{analysis.uncertainty && <p><strong>{nt("uncertainty")}:</strong> {analysis.uncertainty}</p>}{analysis.assumptions.length > 0 && <details><summary>{nt("assumptions")}</summary><ul>{analysis.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul></details>}{analysis.sources && analysis.sources.length > 0 && <details><summary>{nt("sources")}</summary><ul>{analysis.sources.map((source) => <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>)}</ul></details>}</div>}
+        {photoResult ? <h3 className="nutrition-photo-title">{title}</h3> : <>
+          <label>{nt("mealName")}<input value={title} maxLength={120} placeholder={nt("textHint")} onChange={(event) => setTitle(event.target.value)} /></label>
+          <button className="nutrition-recognize-text" disabled={title.trim().length < 2} onClick={() => onTextQueued(title)}>
+            <Sparkles /> {nt(job?.status === "manual_required" && job.sourceKind === "text" ? "retry" : "recognizeText")}
+          </button>
+        </>}
         <p className="nutrition-full-serving">{nt("fullServing")}</p>
-        {items.map((item, index) => <NutritionItemEditor key={item.id || index} item={item} onChange={(next) => setItems(current => current.map((old, i) => i === index ? next : old))} onRemove={items.length > 1 ? () => setItems(current => current.filter((_, i) => i !== index)) : undefined} />)}
-        <button className="nutrition-add-item" onClick={() => setItems(current => [...current, emptyItem()])}><Plus />{nt("addItem")}</button>
+        {items.map((item, index) => photoResult
+          ? <PhotoNutritionItemEditor key={item.id || index} item={item} onWeightChange={(weight) => setItems(current => current.map((old, i) => i === index ? scaleItemToWeight(baseItems.current[index], weight) : old))} />
+          : <NutritionItemEditor key={item.id || index} item={item} onChange={(next) => setItems(current => current.map((old, i) => i === index ? next : old))} onRemove={items.length > 1 ? () => setItems(current => current.filter((_, i) => i !== index)) : undefined} />)}
+        {!photoResult && <button className="nutrition-add-item" onClick={() => setItems(current => [...current, emptyItem()])}><Plus />{nt("addItem")}</button>}
         <MacroGrid nutrients={full} />
-        <ConsumedControl value={consumedPercent} onChange={setConsumedPercent} />
-        {consumedPercent === 0 && <p className="nutrition-alert">{nt("discardZero")}</p>}
+        {job && analysis && analysis.questions.length > 0 && analysis.clarificationRound < 1 && <OptionalQuestions analysis={analysis} onQueued={onQueued} />}
+        {!photoResult && <ConsumedControl value={consumedPercent} onChange={setConsumedPercent} />}
+        {!photoResult && consumedPercent === 0 && <p className="nutrition-alert">{nt("discardZero")}</p>}
         <button className="primary nutrition-save" disabled={saving || consumedPercent === 0 || !title.trim() || items.some(item => !item.name.trim())} onClick={async () => {
           setSaving(true); setError("");
-          try { await saveNutritionEntry({ id: value?.id || job?.entryId, occurredAt, mealType, title: title.trim(), consumedPercent, items, ...full, thumbnailUrl: analysis?.thumbnailUrl || value?.thumbnailUrl, assumptions: analysis?.assumptions || value?.assumptions, uncertainty: analysis?.uncertainty || value?.uncertainty, originalAnalysis: value?.originalAnalysis || analysis }); if (!token() && analysis) await deletePhotoAnalysis(analysis.id).catch(() => undefined); else if (job?.entryId) await finalizePhotoAnalysis(job.analysisId).catch(() => undefined); onSaved(); }
+          try {
+            await saveNutritionEntry({
+              id: value?.id || job?.entryId,
+              occurredAt, mealType, title: title.trim(), consumedPercent, items, ...full,
+              originalAnalysis: analysis || value?.originalAnalysis,
+            });
+            onSaved();
+          }
           catch { setError(nt("saveFailed")); setSaving(false); }
-        }}>{nt("save")}</button>
-        {onDelete && <button className="nutrition-delete" onClick={onDelete}><Trash2 /> {nt("delete")}</button>}
+        }}>{nt(photoResult ? "saveChanges" : "save")}</button>
+        {job && analysis && <AiCorrection analysis={analysis} onQueued={onQueued} />}
       </div>}
+      {onDelete && <button className="nutrition-delete" onClick={onDelete}><Trash2 /> {nt("delete")}</button>}
     </div>
   </div>;
 }
 
-function Clarifications({ analysis, answers, setAnswers, onContinue, onManual }: { analysis: MealAnalysis; answers: Record<string, string>; setAnswers: (answers: Record<string, string>) => void; onContinue: () => void; onManual: () => void }) {
-  return <div className="nutrition-questions"><p>{nt("questions")}</p>{analysis.questions.map(question => <fieldset key={question.id}><legend>{question.text}</legend>{question.choices.map(choice => <label key={choice}><input type="radio" name={question.id} checked={answers[question.id] === choice} onChange={() => setAnswers({ ...answers, [question.id]: choice })} />{choice}</label>)}{question.allowFreeText !== false && <label><span>{nt("other")}</span><input placeholder={nt("answer")} onChange={(event) => setAnswers({ ...answers, [question.id]: event.target.value })} /></label>}</fieldset>)}<button className="primary" disabled={analysis.questions.some(question => !answers[question.id]?.trim())} onClick={onContinue}>{nt("continue")}</button><button className="nutrition-manual-link" onClick={onManual}>{nt("reviewEstimate")}</button></div>;
+function AiCorrection({ analysis, onQueued }: {
+  analysis: MealAnalysis;
+  onQueued: () => void;
+}) {
+  const [correction, setCorrection] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return <div className="nutrition-ai-correction">
+    <label>
+      <span>{nt("correction")}</span>
+      <textarea maxLength={500} placeholder={nt("correctionPlaceholder")} value={correction} onChange={(event) => setCorrection(event.target.value)} />
+    </label>
+    {error && <p className="nutrition-alert error">{error}</p>}
+    <button disabled={busy || correction.trim().length < 2} onClick={async () => {
+      setBusy(true);
+      setError("");
+      try {
+        await clarifyMeal(analysis, { additional_context: correction.trim() });
+        onQueued();
+      } catch {
+        setError(nt("analysisFailed"));
+        setBusy(false);
+      }
+    }}><Sparkles /> {nt("correction")}</button>
+  </div>;
+}
+
+function OptionalQuestions({ analysis, onQueued }: {
+  analysis: MealAnalysis;
+  onQueued: () => void;
+}) {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const hasAnswer = Object.values(answers).some((answer) => answer.trim());
+  return <details className="nutrition-optional-questions">
+    <summary><CircleHelp size={18} />{nt("optionalQuestions")}</summary>
+    <p>{nt("questions")}</p>
+    {analysis.questions.map((question) => <fieldset key={question.id}>
+      <legend>{question.text}</legend>
+      {question.choices.map((choice) => <label key={choice}><input type="radio" name={question.id} checked={answers[question.id] === choice} onChange={() => setAnswers({ ...answers, [question.id]: choice })} />{choice}</label>)}
+      {question.allowFreeText !== false && <label><span>{nt("other")}</span><input placeholder={nt("answer")} onChange={(event) => setAnswers({ ...answers, [question.id]: event.target.value })} /></label>}
+    </fieldset>)}
+    <label className="nutrition-clarification-comment">
+      <span>{nt("comment")}</span>
+      <textarea maxLength={500} placeholder={nt("commentPlaceholder")} value={answers.additional_context || ""} onChange={(event) => setAnswers({ ...answers, additional_context: event.target.value })} />
+    </label>
+    {error && <p className="nutrition-alert error">{error}</p>}
+    <button className="primary" disabled={busy || !hasAnswer} onClick={async () => {
+      setBusy(true);
+      setError("");
+      try {
+        await clarifyMeal(analysis, Object.fromEntries(
+          Object.entries(answers)
+            .map(([key, value]) => [key, value.trim()] as const)
+            .filter(([, value]) => value.length > 0),
+        ));
+        onQueued();
+      } catch {
+        setError(nt("analysisFailed"));
+        setBusy(false);
+      }
+    }}>{nt("continue")}</button>
+  </details>;
+}
+
+function scaleItemToWeight(item: NutritionItem, weight: number): NutritionItem {
+  const nextWeight = Math.max(0, weight);
+  if (!item || item.estimatedGrams <= 0)
+    return { ...item, estimatedGrams: nextWeight };
+  const ratio = nextWeight / item.estimatedGrams;
+  return {
+    ...item,
+    estimatedGrams: nextWeight,
+    calories: roundNutrient(item.calories * ratio, "calories"),
+    proteinGrams: roundNutrient(item.proteinGrams * ratio, "proteinGrams"),
+    fatGrams: roundNutrient(item.fatGrams * ratio, "fatGrams"),
+    carbsGrams: roundNutrient(item.carbsGrams * ratio, "carbsGrams"),
+    fiberGrams: roundNutrient(item.fiberGrams * ratio, "fiberGrams"),
+  };
+}
+
+function NumericInput({ value, onChange, step }: {
+  value: number;
+  onChange: (value: number) => void;
+  step?: number;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setDraft(String(value));
+  }, [value]);
+  const update = (next: string) => {
+    setDraft(next);
+    if (next.trim() !== "" && Number.isFinite(Number(next)))
+      onChange(Math.max(0, Number(next)));
+  };
+  const finish = () => {
+    editing.current = false;
+    const next = draft.trim() === "" ? 0 : Math.max(0, Number(draft) || 0);
+    onChange(next);
+    setDraft(String(next));
+  };
+  return <input
+    type="number"
+    inputMode="decimal"
+    min="0"
+    step={step}
+    value={draft}
+    onFocus={(event) => { editing.current = true; event.currentTarget.select(); }}
+    onChange={(event) => update(event.target.value)}
+    onBlur={finish}
+  />;
+}
+
+function PhotoNutritionItemEditor({ item, onWeightChange }: {
+  item: NutritionItem;
+  onWeightChange: (weight: number) => void;
+}) {
+  return <fieldset className="nutrition-item nutrition-photo-item">
+    <strong>{item.name}</strong>
+    <label>{nt("grams")}<NumericInput value={item.estimatedGrams} onChange={onWeightChange} /></label>
+  </fieldset>;
 }
 
 function NutritionItemEditor({ item, onChange, onRemove }: { item: NutritionItem; onChange: (item: NutritionItem) => void; onRemove?: () => void }) {
-  const numeric = (key: keyof NutritionItem, value: string) => onChange({ ...item, [key]: Math.max(0, Number(value) || 0) });
-  return <fieldset className="nutrition-item"><div><input aria-label={nt("foodName")} placeholder={nt("foodName")} value={item.name} maxLength={120} onChange={event => onChange({ ...item, name: event.target.value })} />{onRemove && <button aria-label={nt("delete")} onClick={onRemove}><X /></button>}</div><div className="nutrition-item-fields"><label>{nt("grams")}<input type="number" inputMode="decimal" min="0" value={item.estimatedGrams} onChange={event => numeric("estimatedGrams", event.target.value)} /></label><label>kcal<input type="number" inputMode="decimal" min="0" value={item.calories} onChange={event => numeric("calories", event.target.value)} /></label><label>{nt("protein")}, {nt("gramShort")}<input type="number" inputMode="decimal" min="0" step="0.1" value={item.proteinGrams} onChange={event => numeric("proteinGrams", event.target.value)} /></label><label>{nt("fat")}, {nt("gramShort")}<input type="number" inputMode="decimal" min="0" step="0.1" value={item.fatGrams} onChange={event => numeric("fatGrams", event.target.value)} /></label><label>{nt("carbs")}, {nt("gramShort")}<input type="number" inputMode="decimal" min="0" step="0.1" value={item.carbsGrams} onChange={event => numeric("carbsGrams", event.target.value)} /></label><label>{nt("fiber")}, {nt("gramShort")}<input type="number" inputMode="decimal" min="0" step="0.1" value={item.fiberGrams} onChange={event => numeric("fiberGrams", event.target.value)} /></label></div></fieldset>;
+  const numeric = (key: keyof NutritionItem, value: number) => onChange({ ...item, [key]: value });
+  return <fieldset className="nutrition-item"><div><input aria-label={nt("foodName")} placeholder={nt("foodName")} value={item.name} maxLength={120} onChange={event => onChange({ ...item, name: event.target.value })} />{onRemove && <button aria-label={nt("delete")} onClick={onRemove}><X /></button>}</div><div className="nutrition-item-fields"><label>{nt("grams")}<NumericInput value={item.estimatedGrams} onChange={value => numeric("estimatedGrams", value)} /></label><label>kcal<NumericInput value={item.calories} onChange={value => numeric("calories", value)} /></label><label>{nt("protein")}, {nt("gramShort")}<NumericInput step={0.1} value={item.proteinGrams} onChange={value => numeric("proteinGrams", value)} /></label><label>{nt("fat")}, {nt("gramShort")}<NumericInput step={0.1} value={item.fatGrams} onChange={value => numeric("fatGrams", value)} /></label><label>{nt("carbs")}, {nt("gramShort")}<NumericInput step={0.1} value={item.carbsGrams} onChange={value => numeric("carbsGrams", value)} /></label><label>{nt("fiber")}, {nt("gramShort")}<NumericInput step={0.1} value={item.fiberGrams} onChange={value => numeric("fiberGrams", value)} /></label></div></fieldset>;
 }
 
 function ConsumedControl({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return <fieldset className="nutrition-consumed"><legend>{nt("consumed")}</legend><output htmlFor="consumed-range">{value}{nt("percent")}</output><input id="consumed-range" type="range" min="0" max="100" step="1" value={value} onChange={event => onChange(Number(event.target.value))} aria-valuetext={`${value} ${nt("percent")}`} /><div>{[25,50,75,100].map(percent => <button type="button" className={value === percent ? "active" : ""} key={percent} onClick={() => onChange(percent)}>{percent}%</button>)}</div></fieldset>;
 }
 
-function ConfirmDelete({ entry, onCancel, onDeleted }: { entry: NutritionEntry; onCancel: () => void; onDeleted: () => void }) {
+function ConfirmDelete({ target, onCancel, onDeleted }: { target: NutritionEntry | PhotoAnalysisJob; onCancel: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
-  return <div className="nutrition-modal confirm" role="alertdialog" aria-modal="true"><div className="nutrition-modal-panel"><h2>{nt("deleteTitle")}</h2><p>{entry.title}</p><p>{nt("deleteText")}</p><div className="nutrition-confirm-actions"><button onClick={onCancel}>{nt("cancel")}</button><button className="danger-button" disabled={busy} onClick={async () => { setBusy(true); await deleteNutritionEntry(entry.id); onDeleted(); }}>{nt("delete")}</button></div></div></div>;
+  const [error, setError] = useState("");
+  const isPhoto = "analysisId" in target;
+  const title = isPhoto && (target.result || target.analysis)
+    ? normalizeMealAnalysis(target).title
+    : isPhoto
+      ? nt("processing")
+      : target.title;
+  return <div className="nutrition-modal confirm" role="alertdialog" aria-modal="true"><div className="nutrition-modal-panel"><h2>{nt(isPhoto ? "deletePhotoTitle" : "deleteTitle")}</h2><p>{title}</p><p>{nt(isPhoto ? "deletePhotoText" : "deleteText")}</p>{error && <p className="nutrition-alert error">{error}</p>}<div className="nutrition-confirm-actions"><button onClick={onCancel}>{nt("cancel")}</button><button className="danger-button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try {
+    if (isPhoto) {
+      if (!target.entryId || isGuest()) await deletePhotoAnalysis(target.analysisId);
+      if (target.entryId) await deleteNutritionEntry(target.entryId);
+    } else await deleteNutritionEntry(target.id);
+    onDeleted();
+  } catch { setError(nt("deleteFailed")); setBusy(false); } }}>{nt("delete")}</button></div></div></div>;
 }

@@ -58,14 +58,29 @@ non-secret runtime settings.
 
 Google sign-in uses Google Identity Services. Create an OAuth 2.0 **Web application** client, add `https://fit.kir-it.de` as an authorized JavaScript origin, and set `GOOGLE_CLIENT_ID` in `.env`. The same ID is injected into the frontend at build time and verified by the API.
 
-Without an account the app runs fully in guest mode. Workouts, history, exercise progress, body weight and nutrition entries are stored in browser `localStorage`; the UI permanently warns that browser-local data can be lost. Guest meal-photo analysis is rate-limited and isolated by IP plus an opaque device identifier. Background analysis retains only a private thumbnail and structured result for asynchronous review, deleting unfinished jobs automatically after 24 hours; saving or cancelling removes the pending job sooner.
+Without an account the app runs fully in guest mode. Workouts, history, exercise progress, body weight and nutrition entries are stored in browser `localStorage`; the UI permanently warns that browser-local data can be lost. Guest meal-photo analysis is rate-limited and isolated by IP plus an opaque device identifier. The browser saves the guest estimate automatically and copies the thumbnail locally before removing it from the server. The private structured result remains available for optional questions and free-text corrections until the original 24-hour expiry, a manual edit or deletion.
 
 Production uses `/opt/kir-fit/repo`, a root-owned `.env`, Docker Compose for the application, the PostgreSQL server managed by Plesk, and a Plesk/nginx reverse proxy to `127.0.0.1:3210`. The Compose network has a fixed private subnet so PostgreSQL can grant narrowly scoped access only to the Fit database user. The old containerized database remains behind the `legacy-db` profile for rollback and is not started during normal deploys. GitHub Actions runs type checks, tests, a production build and a Docker build before invoking `deploy/deploy.sh`. The script is locked, migrates before startup, seeds idempotently, restarts only the app stack, and checks the local health endpoint. CI then checks the public HTTPS endpoint.
 
 ## Reliability notes
 
+- Docker and PostgreSQL are enabled at boot; the application uses Docker's
+  `unless-stopped` restart policy. `deploy/install-boot-order.sh` installs a
+  systemd drop-in ordering the Plesk PostgreSQL 13/main cluster after Docker.
+  PostgreSQL binds to `172.29.21.1`, which only exists after Docker restores the
+  Compose bridge. Without this ordering PostgreSQL can start on localhost only
+  and Fit will repeatedly fail with Prisma `P1001`. The installer is idempotent
+  and runs on each deployment, without restarting the shared database. For an
+  existing affected boot, install it and restart `postgresql@13-main.service`
+  once, then restart only the Fit app; this briefly reconnects other users of
+  the shared cluster. Verify `172.29.21.1:5432` is listening and the public
+  `/api/health` returns HTTP 200. Do not expose PostgreSQL on all interfaces.
 - Every session and set mutation has a client UUID, making retries idempotent.
 - The active session is restored on reload.
+- A new workout lists exercises by the first logged set in the most recent
+  completed workout for the same plan. Exercises without recorded sets follow
+  in template order. An explicit change to the template's exercises or their
+  order resets this preference; one-off machines are not added to the template.
 - Failed set writes are queued locally and synchronized after reconnect. Authenticated API responses are never placed in the shared service-worker cache.
 - Set completion is disabled after the planned count; server uniqueness constraints prevent duplicates.
 - Undo removes only the most recent active-workout set.
