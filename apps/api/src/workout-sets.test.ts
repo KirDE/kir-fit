@@ -11,12 +11,8 @@ const db = vi.hoisted(() => ({
   updateTemplate: vi.fn(),
   transaction: vi.fn(),
 }));
-vi.mock("@prisma/client", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@prisma/client")>(),
-  PrismaClient: class {
-    $transaction = db.transaction;
-    $disconnect = vi.fn();
-  },
+vi.mock("./database.js", () => ({
+  prisma: { $transaction: db.transaction, $disconnect: vi.fn() },
 }));
 
 const tx = {

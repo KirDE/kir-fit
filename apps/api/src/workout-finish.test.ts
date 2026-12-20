@@ -3,16 +3,9 @@ import jwt from "jsonwebtoken";
 import type { Request, Response } from "express";
 
 const { update } = vi.hoisted(() => ({ update: vi.fn() }));
-vi.mock("@prisma/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@prisma/client")>();
-  return {
-    ...actual,
-    PrismaClient: class {
-      workoutSession = { update };
-      $disconnect = vi.fn();
-    },
-  };
-});
+vi.mock("./database.js", () => ({
+  prisma: { workoutSession: { update }, $disconnect: vi.fn() },
+}));
 
 // No database connection: exercise the real authenticated finish route.
 describe("workout finish API", () => {
