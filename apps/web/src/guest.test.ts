@@ -188,10 +188,58 @@ describe("guest persistence", () => {
 
 
 describe("optional catalogue machines", () => {
-  it("lists all 23 models but keeps each fresh workout at the original eight", async () => {
+  it("keeps each brand's load profile and completed sets when swapping an unstarted machine", async () => {
+    values.clear();
+    const post = (path: string, data = {}) => guestApi(path, { method: "POST", body: JSON.stringify(data) });
+    const first = await post("/workouts/start");
+    const path = `/workouts/${first.id}`;
+    const life = first.exercises[0];
+    const target = "tg900-leg-press";
+    const mixed = await post(`${path}/exercises`, { exerciseId: target });
+    const techno = mixed.exercises.at(-1);
+    expect(techno.exercise.id).toBe(target);
+    await expect(post(`${path}/exercises`, { exerciseId: target, replaceId: life.id })).rejects.toThrow();
+    await guestApi(`${path}/exercises/${techno.id}/settings`, {
+      method: "PATCH", body: JSON.stringify({
+        plannedSets: 5, restSeconds: 180, measurementUnit: "units", increment: 1, customName: "Stack", notes: "Pin 3",
+      }),
+    });
+    await post(`${path}/sets`, { workoutExerciseId: life.id, setNumber: 1, weight: 80, reps: 12, rir: 2 });
+    await post(`${path}/sets`, { workoutExerciseId: techno.id, setNumber: 1, weight: 9, reps: 7, rir: 1 });
+    await post(`${path}/finish`);
+    const history = await guestApi("/history");
+    const plans = await guestApi("/settings/program");
+    const next = await post("/workouts/start");
+    const source = next.exercises[0];
+    expect(source).toMatchObject({ lastWeight: 80, measurementUnit: "kg", increment: 2.5 });
+    const swap = (replaceId: string, exerciseId: string) =>
+      post(`/workouts/${next.id}/exercises`, { replaceId, exerciseId });
+    await expect(swap(source.id, "tg900-chest-press")).rejects.toThrow();
+    const changed = await swap(source.id, target);
+    const replacement = changed.exercises[0];
+    expect(replacement.id).not.toBe(source.id);
+    expect(replacement).toMatchObject({
+      exercise: { id: target }, plannedSets: 3, minReps: 10, maxReps: 12, restSeconds: 120, sortOrder: 1,
+      lastWeight: 9, lastReps: 7, lastRir: 1, measurementUnit: "units", increment: 1,
+      customName: "Stack", notes: "Pin 3", sets: [],
+    });
+    expect(changed.exercises.slice(1)).toEqual(next.exercises.slice(1));
+    expect((await guestApi("/exercises/leg-press/progress")).history).toMatchObject([{ weight: 80, measurementUnit: "kg" }]);
+    expect((await guestApi(`/exercises/${target}/progress`)).history).toMatchObject([{ weight: 9, measurementUnit: "units" }]);
+    const back = (await swap(replacement.id, "leg-press")).exercises[0];
+    expect(back).toMatchObject({ lastWeight: 80, lastReps: 12, lastRir: 2, measurementUnit: "kg", increment: 2.5 });
+    await post(`/workouts/${next.id}/sets`, { workoutExerciseId: back.id, setNumber: 1, weight: 85, reps: 10 });
+    const started = await guestApi("/workouts/active");
+    await expect(swap(back.id, target)).rejects.toThrow();
+    expect(await guestApi("/workouts/active")).toEqual(started);
+    expect(await guestApi("/history")).toEqual(history);
+    expect(await guestApi("/settings/program")).toEqual(plans);
+  });
+
+  it("lists all 51 models but keeps each fresh workout at the original eight", async () => {
     values.clear();
     const catalogue: any[] = await guestApi("/exercises");
-    expect(catalogue).toHaveLength(23);
+    expect(catalogue).toHaveLength(51);
     const active: any = await guestApi("/workouts/start", { method: "POST" });
     expect(active.exercises).toHaveLength(8);
     const extra = catalogue.find((entry) => entry.id === "pectoral-fly-rear-deltoid");

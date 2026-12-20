@@ -1314,3 +1314,33 @@ div.workout-machine-tile { cursor: default; }
   color: var(--accentText);
   background: var(--accent);
 }
+
+.machine-series {
+  display: block;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.workout-machine-tile > .machine-series { margin: 0 12px 6px; }
+.exercise-picker-sheet > select { width: 100%; min-height: 44px; }
+.replace-hint { font-size: .85rem; }
+.replace-hint p { margin: 4px 0 0; color: var(--muted); }
+.machine-replace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.machine-replace svg { flex: none; }
+.workout-machine-tile > .machine-replace { margin: 10px 8px 0; }
+.plan-exercise > .machine-replace { width: 100%; margin-bottom: 10px; }

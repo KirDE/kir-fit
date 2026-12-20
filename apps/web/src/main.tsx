@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   Dumbbell,
   Eye,
@@ -53,6 +54,8 @@ import {
 import { paddedDomain } from "./chart";
 import type { Exercise, Session, WorkoutExercise } from "./types";
 import { Nutrition, NutritionDashboardCard } from "./Nutrition";
+import { series } from "../../api/prisma/catalog";
+import { analogueIds } from "../../api/src/analogues";
 import { ExercisePicker } from "./ExercisePicker";
 import { WorkoutPlans } from "./WorkoutPlans";
 import "./styles.css";
@@ -631,7 +634,7 @@ export function Workout({ done }: { done: () => void }) {
     [index, setIndex] = useState(0),
     [exerciseOpen, setExerciseOpen] = useState(false),
     [editing, setEditing] = useState(false),
-    [picking, setPicking] = useState(false),
+    [picking, setPicking] = useState<"add" | WorkoutExercise>(),
     [restTimer, setRestTimer] = useState<RestTimerState | null>(null),
     [clockNow, setClockNow] = useState(() => Date.now()),
     [showCompleted, setShowCompleted] = useState(false),
@@ -940,18 +943,27 @@ export function Workout({ done }: { done: () => void }) {
       </div>
       {progress}
       {finishError && <p className="error workout-error" role="alert">{finishError}</p>}
-      <WorkoutGrid exercises={s.exercises} onRemove={removeExercise} busy={removing} />
+      <WorkoutGrid exercises={s.exercises} onRemove={removeExercise} onReplace={setPicking} busy={removing} />
       <button type="button" className="primary workout-add" disabled={removing}
-        onClick={() => { setFinishError(""); setPicking(true); }}>
+        onClick={() => { setFinishError(""); setPicking("add"); }}>
         <Plus /> {tr("addWorkoutExercise")}
       </button>
       {picking && <ExercisePicker
+        replace={picking === "add" ? undefined : picking.exercise}
         includedIds={s.exercises.map((item) => item.exercise.id)}
-        onClose={() => setPicking(false)}
+        onClose={() => setPicking(undefined)}
         onAdd={async ({ id }) => {
           await Promise.all(pendingSetSaves.current);
-          setS(await addWorkoutExercise(s.id, id));
-          setPicking(false);
+          const replaceId = picking === "add" ? undefined : picking.id;
+          if (replaceId && !isGuest() && !(await flushWorkoutSets(api, s.id)))
+            throw new Error("Unsynced sets");
+          try {
+            setS(await addWorkoutExercise(s.id, id, replaceId));
+          } catch (error) {
+            if (replaceId) await reload().catch(() => {});
+            throw error;
+          }
+          setPicking(undefined);
         }}
       />}
     </section>
@@ -1255,11 +1267,11 @@ function ZoomableImage({
     </>
   );
 }
-function WorkoutGrid({ exercises, onOpen, onRemove, busy }: {
+function WorkoutGrid({ exercises, onOpen, onRemove, onReplace, busy }: {
   exercises: WorkoutExercise[];
 } & (
-  | { onOpen: (index: number) => void; onRemove?: never; busy?: never }
-  | { onOpen?: never; onRemove: (exercise: WorkoutExercise) => void; busy: boolean }
+  | { onOpen: (index: number) => void; onRemove?: never; onReplace?: never; busy?: never }
+  | { onOpen?: never; onRemove: (exercise: WorkoutExercise) => void; onReplace: (exercise: WorkoutExercise) => void; busy: boolean }
 )) {
   return (
     <div className="workout-machine-grid" aria-label={tr("exercises")}>
@@ -1272,6 +1284,7 @@ function WorkoutGrid({ exercises, onOpen, onRemove, busy }: {
             <img src={exercise.exercise.images[0]?.path || "/icon.svg"} alt="" loading="lazy" />
             <MachineProgress ex={exercise} />
             <span className="workout-machine-name">{name}</span>
+            <span className="machine-series">{series(exercise.exercise.id)}</span>
             <small>
               {completed && <Check size={14} aria-hidden="true" />}
               {count}
@@ -1280,12 +1293,20 @@ function WorkoutGrid({ exercises, onOpen, onRemove, busy }: {
         );
         return onOpen ? (
           <button type="button" className="workout-machine-tile" key={exercise.id}
-            aria-label={`${name} — ${count}`} onClick={() => onOpen(index)}>
+            aria-label={`${name} · ${series(exercise.exercise.id)} — ${count}`} onClick={() => onOpen(index)}>
             {content}
           </button>
         ) : (
           <div className="workout-machine-tile" key={exercise.id}>
             {content}
+            {exercise.sets.length === 0 && analogueIds(exercise.exercise.id).some((id) =>
+              !exercises.some((item) => item.exercise.id === id)) && (
+              <button type="button" className="machine-replace" disabled={busy}
+                aria-label={`${tr("replaceMachine")}: ${name} · ${series(exercise.exercise.id)}`}
+                onClick={() => onReplace(exercise)}>
+                <ArrowLeftRight size={16} /> {tr("replaceMachine")}
+              </button>
+            )}
             {exercise.sets.length === 0 && (
               <button type="button" className="workout-remove" disabled={busy}
                 aria-label={`${tr("removeExercise")}: ${name}`} onClick={() => onRemove(exercise)}>
@@ -1377,6 +1398,7 @@ function ExerciseCard({
         expandedContent={
           <>
             <h2>{ex.customName || localizedName(ex.exercise)}</h2>
+            <span className="machine-series">{series(ex.exercise.id)}</span>
             <h3>{tr("technique")}</h3>
             <p>{localizedDescription(ex.exercise)}</p>
             <p>{localizedInstructions(ex.exercise)}</p>
@@ -1394,6 +1416,7 @@ function ExerciseCard({
             / {ex.plannedSets} {tr("sets")}
           </p>
           <h1>{ex.customName || localizedName(ex.exercise)}</h1>
+          <span className="machine-series">{series(ex.exercise.id)}</span>
           {ex.customName && <h2>{localizedName(ex.exercise)}</h2>}
         </div>
         <button
@@ -1732,7 +1755,7 @@ function History({ resume }: { resume: () => void }) {
               .filter((e) => e.sets.length)
               .map((e) => (
                 <div className="history-ex" key={e.id}>
-                  <b>{e.customName || localizedName(e.exercise)}</b>
+                  <b>{e.customName || localizedName(e.exercise)}<span className="machine-series">{series(e.exercise.id)}</span></b>
                   <span>
                     {e.sets
                       .map(
@@ -1851,7 +1874,7 @@ export function Progress() {
       {!!items?.length && <select className="machine-progress-select" aria-label={tr("exercises")} value={selected} onChange={(e) => setSelected(e.target.value)}>
         {items?.map((e) => (
           <option value={e.id} key={e.id}>
-            {localizedName(e)}
+            {localizedName(e)} · {series(e.id)}
           </option>
         ))}
       </select>}
@@ -2383,6 +2406,7 @@ function Admin({ logout }: { logout: () => void }) {
             />
             <div>
               <b>{localizedName(e)}</b>
+              <span className="machine-series">{series(e.id)}</span>
             </div>
           </summary>
           <p>{localizedDescription(e)}</p>

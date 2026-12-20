@@ -42,8 +42,9 @@ does not append catalogue equipment to other plans.
 Settings contains a named workout editor (create/name, equipment, order,
 sets/reps/rest/increment/unit) and one workout/rest-day selector per weekday.
 Machine labels follow the separately configured equipment-name language; other
-UI text follows the app language. All 23 catalogue models are available for
-explicit selection. The existing machine catalogue remains in Settings only.
+UI text follows the app language. Both editors share the [exercise picker](exercise-catalog.md)
+for 23 Life Fitness Insignia and 28 Technogym Selection 900 machines. Plans
+can mix series and replace a machine with a matching model of the other brand.
 
 Leg Curl is renamed Seated Leg Curl with the same `leg-curl` identifier; history,
 settings and image paths remain linked. Localised labels reflect the seated model.

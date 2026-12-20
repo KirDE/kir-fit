@@ -25,6 +25,48 @@ describe("workout plan editor", () => {
 
   afterEach(cleanup);
 
+  it("mixes brands, remembers the series and replaces only the draft prescription", async () => {
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    fireEvent.click(button("Edit: Default"));
+    const picker = openPicker();
+    const filter = picker.getByRole<HTMLSelectElement>("combobox", { name: "Machine series" });
+    expect(filter.value).toBe("Life Fitness Insignia");
+    fireEvent.change(filter, { target: { value: "all" } });
+    change("Search by name", "leg extension");
+    expect(picker.getByRole("button", { name: "Leg Extension · Life Fitness Insignia" })).toBeTruthy();
+    fireEvent.click(picker.getByRole("button", { name: "Leg Extension · Technogym Selection 900" }));
+    const reopened = openPicker();
+    expect(reopened.getByRole<HTMLSelectElement>("combobox").value).toBe("all");
+    expect(reopened.queryByRole("button", { name: "Leg Extension · Technogym Selection 900" })).toBeNull();
+    fireEvent.change(reopened.getByRole("combobox"), { target: { value: "Life Fitness Insignia" } });
+    fireEvent.click(reopened.getByRole("button", { name: "Close" }));
+    fireEvent.click(button("Exercise settings: Chest Press"));
+    change("SETS", "5");
+    change("Minimum reps", "6");
+    change("Maximum reps", "9");
+    change("Rest time (sec)", "135");
+    change("Weight step", "1");
+    change("Load unit", "units");
+    fireEvent.click(button("Replace machine"));
+    const swap = within(screen.getByRole("dialog", { name: "Replace machine" }));
+    expect(swap.queryByText("Leg Press")).toBeNull();
+    fireEvent.click(swap.getByRole("button", { name: "Chest Press · Technogym Selection 900" }));
+    expect(button("Exercise settings: Chest Press").textContent).toContain("Technogym Selection 900");
+    expect(screen.getByLabelText<HTMLInputElement>("Weight step").value).toBe("2.5");
+    expect(screen.getByLabelText<HTMLSelectElement>("Load unit").value).toBe("kg");
+    fireEvent.click(button("Save workout"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const saved = (await guestApi("/settings/program")).templates[0].exercises;
+    expect(saved).toHaveLength(9);
+    expect(saved[0].exerciseId).toBe("leg-press");
+    expect(saved[1]).toMatchObject({
+      exerciseId: "tg900-chest-press", sets: 5, minReps: 6, maxReps: 9,
+      restSeconds: 135, increment: 2.5, measurementUnit: "kg",
+    });
+    expect(saved.at(-1).exerciseId).toBe("tg900-leg-extension");
+    expect(await guestApi("/workouts/active")).toEqual(active);
+  });
+
   it("keeps settings with the selected photo across moves and saves only the future plan", async () => {
     const active = await guestApi("/workouts/start", { method: "POST" });
     const before = await guestApi("/settings/program");

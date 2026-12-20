@@ -1,6 +1,7 @@
 import { PrismaClient, Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import catalog from "./exercise-catalog.json" with { type: "json" };
+import { catalogImage } from "./catalog.js";
 
 const prisma = new PrismaClient();
 const exercises = [
@@ -266,16 +267,14 @@ async function main() {
       await prisma.exerciseImage.update({
         where: { id: image.id },
         data: {
-          path: `/exercise-images/${id}.webp`,
-          caption: `${nameEn} / ${nameDe}`,
+          ...catalogImage(id, nameEn),
         },
       });
     else
       await prisma.exerciseImage.create({
         data: {
           exerciseId: id,
-          path: `/exercise-images/${id}.webp`,
-          caption: `${nameEn} / ${nameDe}`,
+          ...catalogImage(id, nameEn),
           sortOrder: 0,
           isPrimary: true,
         },
@@ -283,10 +282,10 @@ async function main() {
   }
   // Catalogue additions are opt-in only; never insert them into templates.
   for (const entry of catalog.optionalExercises) {
+    const imageData = catalogImage(entry.id, entry.nameEn);
     const data = { ...entry, defaultIncrement: new Prisma.Decimal(entry.defaultIncrement) };
     await prisma.exercise.upsert({ where: { id: entry.id }, update: data, create: data });
     const image = await prisma.exerciseImage.findFirst({ where: { exerciseId: entry.id, isPrimary: true } });
-    const imageData = { path: `/exercise-images/${entry.id}.webp`, caption: `Life Fitness Insignia ${entry.nameEn}` };
     if (image) await prisma.exerciseImage.update({ where: { id: image.id }, data: imageData });
     else await prisma.exerciseImage.create({ data: { exerciseId: entry.id, ...imageData, sortOrder: 0, isPrimary: true } });
   }

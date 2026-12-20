@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowDown, Minus, Plus, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, ArrowDown, Minus, Plus, X } from "lucide-react";
+import { series } from "../../api/prisma/catalog";
+import { analogueIds } from "../../api/src/analogues";
 import { ExercisePicker } from "./ExercisePicker";
 import { api } from "./api";
 import { exerciseName, tr } from "./i18n";
@@ -82,7 +84,7 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
   const [name, setName] = useState(initial.name);
   const [entries, setEntries] = useState(initial.exercises);
   const [expandedId, setExpandedId] = useState<string>();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"add" | "replace">();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const catalog = new Map(exercises.map((item) => [item.id, item]));
@@ -114,13 +116,20 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
     setEntries(next);
   };
   const add = (exercise: Exercise) => {
-    setEntries([...entries, {
+    if (picking === "replace") {
+      const original = initial.exercises.find((entry) => entry.exerciseId === exercise.id);
+      changeEntry({
+        exerciseId: exercise.id,
+        increment: original?.increment ?? exercise.defaultIncrement,
+        measurementUnit: original?.measurementUnit ?? "kg",
+      });
+    } else setEntries([...entries, {
       exerciseId: exercise.id, sets: exercise.defaultSets ?? 2,
       minReps: exercise.minReps ?? 8, maxReps: exercise.maxReps ?? 12,
       restSeconds: exercise.defaultRestSeconds ?? 90,
       increment: exercise.defaultIncrement, measurementUnit: "kg",
     }]);
-    setPicking(false);
+    setPicking(undefined);
     setExpandedId(exercise.id);
   };
   const save = async (event: React.FormEvent) => {
@@ -149,11 +158,12 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
     return <div key={`tile-${id}`} className="plan-tile">
       <button type="button" className="workout-machine-tile" disabled={busy}
         aria-label={`${tr("exerciseSettings")}: ${title}`} aria-expanded={expanded}
-        aria-describedby={`plan-summary-${i}`}
+        aria-describedby={`plan-brand-${i} plan-summary-${i}`}
         aria-controls={expanded ? "plan-exercise-settings" : undefined}
         onClick={() => setExpandedId(expanded ? undefined : id)}>
         <img src={catalog.get(id)?.images[0]?.path || "/icon.svg"} alt="" loading="lazy" />
         <span className="workout-machine-name">{i + 1}. {title}</span>
+        <span className="machine-series" id={`plan-brand-${i}`}>{series(id)}</span>
         <small id={`plan-summary-${i}`} className={valid ? undefined : "error"}>
           {valid ? `${entry.sets} × ${entry.minReps}–${entry.maxReps} · ${entry.restSeconds} ${tr("secondsShort")}` : tr("invalidExerciseSettings")}
         </small>
@@ -181,6 +191,12 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
           <button type="button" disabled={index === entries.length - 1} aria-label={`${tr("moveDown")}: ${title}`} onClick={() => move(1)}><ArrowDown size={18} /></button>
           <button type="button" aria-label={tr("close")} onClick={() => setExpandedId(undefined)}><X size={18} /></button>
         </div>
+        {catalog.has(selected.exerciseId) && analogueIds(selected.exerciseId).some((id) =>
+          catalog.has(id) && !entries.some((entry) => entry.exerciseId === id)) && (
+          <button type="button" className="machine-replace" onClick={() => setPicking("replace")}>
+            <ArrowLeftRight size={17} /> {tr("replaceMachine")}
+          </button>
+        )}
         <div className="plan-exercise-inputs">
           {fields.map(([key, label, min, max, step]) => <label key={key}>
             {tr(label)}{key === "restSeconds" && ` (${tr("secondsShort")})`}
@@ -212,7 +228,7 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" className="primary workout-add" disabled={busy || entries.length >= 50} onClick={() => setPicking(true)}>
+      <button type="button" className="primary workout-add" disabled={busy || entries.length >= 50} onClick={() => setPicking("add")}>
         <Plus /> {tr("addWorkoutExercise")}
       </button>
       <div className="confirm-actions">
@@ -221,6 +237,7 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
       </div>
     </form>
     {picking && <ExercisePicker exercises={exercises} includedIds={entries.map((entry) => entry.exerciseId)}
-      onClose={() => setPicking(false)} onAdd={add} />}
+      replace={picking === "replace" ? catalog.get(selected.exerciseId) : undefined}
+      onClose={() => setPicking(undefined)} onAdd={add} />}
   </dialog>;
 }

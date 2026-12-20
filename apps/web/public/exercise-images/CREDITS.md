@@ -1,7 +1,30 @@
-# Life Fitness Insignia product images
+# Exercise image credits
 
-Copyright: Life Fitness. These are manufacturer product images, not original Kir Fit artwork and not represented as open-licensed. Downloaded 2026-11-04 from the official product pages listed in SOURCES.json; resized and encoded as WebP without altering the equipment.
+The 51 local WebP images are manufacturer product photographs and illustrations.
+The manufacturers retain their respective copyrights. No open licence or
+permission to redistribute these assets is claimed.
 
-Sources and SHA-256 hashes: [SOURCES.json](SOURCES.json).
+[SOURCES.json](SOURCES.json) records the product page, source image URL,
+manufacturer, retrieval date, asset name, dimensions and SHA-256 digest of
+each local file.
 
-Legal pages reviewed: https://www.lifefitness.com/en-us/legal and https://www.lifefitness.com/en-us/legal/terms-conditions. No affirmative redistribution license or explicit image-reuse prohibition was found on these checked pages. This records the review result, not a claim that copyright is waived or permission granted by the manufacturer.
+## Life Fitness Insignia
+
+© Life Fitness. The 23 images were obtained from official Life Fitness product
+pages on 2026-11-04 and resized and encoded as WebP. The equipment is unchanged.
+
+The earlier review of the [legal page](https://www.lifefitness.com/en-us/legal)
+and [terms](https://www.lifefitness.com/en-us/legal/terms-conditions) found no
+affirmative redistribution licence or explicit image-reuse prohibition on those
+pages. That review covered Life Fitness only.
+
+## Technogym Selection 900
+
+© Technogym. The 28 images were obtained from official Technogym product
+sources on 2026-12-20. Each JPEG was verified against its supplied SHA-256
+digest and converted to WebP at its original dimensions. The manifest includes
+the model code and original JPEG digest in addition to the local file digest.
+
+Hip Thrust is model MN2P. The manufacturer's image feed uses the path
+`MNP2/selection-900-hip-thrust-MN2-plp.jpg` for that product. The manifest
+preserves the original URL and the product page's model code.
