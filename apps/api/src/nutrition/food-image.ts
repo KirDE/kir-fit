@@ -13,10 +13,12 @@ export type SupportedFoodImage = "jpeg" | "png" | "webp" | "heif";
 
 export type PrivatePhotoManifest = {
   analysisId: string;
+  entryId?: string;
   ownerId: string;
   idempotencyHash: string;
   createdAt: string;
   occurredOn?: string;
+  timezone?: string;
   expiresAt: string;
   sourceKind?: "photo" | "text";
   description?: string;
@@ -30,8 +32,10 @@ export type PrivatePhotoManifest = {
   failureMessage?: string;
   retryable?: boolean;
   refinementIdempotencyHash?: string;
+  previousRefinementHashes?: string[];
   finalizedAt?: string;
   pendingTask?:
+    | { kind: "persist" }
     | {
         kind: "analyze";
         language: "en" | "de" | "ru";
@@ -114,6 +118,35 @@ export class PrivateFoodPhotoStore {
       path.resolve("private/nutrition"),
   ) {
     this.root = path.resolve(root);
+  }
+
+  private readonly locks = new Map<string, Promise<void>>();
+
+  // Serialize read-modify-write operations, including concurrent upload retries.
+  async exclusive<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key);
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => { release = resolve; });
+    this.locks.set(key, current);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      if (this.locks.get(key) === current) this.locks.delete(key);
+    }
+  }
+
+  async finalize(analysisId: string, ownerId: string, entryId: string) {
+    const manifest = await this.requireOwned(analysisId, ownerId);
+    return this.update(analysisId, ownerId, {
+      entryId,
+      status: manifest.result ? "completed" : manifest.status,
+      result: manifest.result ? { ...manifest.result, clarificationQuestions: [] } : undefined,
+      pendingTask: undefined,
+      expiresAt: "9999-12-31T23:59:59.999Z",
+      finalizedAt: new Date().toISOString(),
+    });
   }
 
   async initialize() {

@@ -65,6 +65,7 @@ export const moveLocalDate = (date: string, days: number) => {
 
 const normalizeEntry = (entry: any): NutritionEntry => ({
   ...entry,
+  sourceAnalysisId: entry.sourceAnalysisId || entry.photo?.analysisId,
   items: (entry.items || []).map((item: any) => ({
     ...item,
     estimatedGrams: item.estimatedGrams ?? item.amountGrams ?? 0,
@@ -72,7 +73,7 @@ const normalizeEntry = (entry: any): NutritionEntry => ({
   thumbnailUrl:
     entry.thumbnailUrl ||
     entry.photo?.thumbnailUrl ||
-    (entry.photo?.analysisId || entry.photo?.id
+    (entry.photo?.thumbnailUrl !== null && (entry.photo?.analysisId || entry.photo?.id)
       ? `/api/nutrition/photos/${entry.photo.analysisId || entry.photo.id}/thumbnail`
       : null),
   assumptions: entry.assumptions || entry.analysis?.assumptions || [],
@@ -138,6 +139,7 @@ const analysisDeviceId = () => {
 export function analysisHeaders() {
   const headers = new Headers();
   headers.set("Accept-Language", getLanguage());
+  headers.set("X-Kirfit-Timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
   if (token()) headers.set("Authorization", `Bearer ${token()}`);
   if (isGuest()) headers.set("X-Kirfit-Device", analysisDeviceId());
   return headers;
@@ -220,9 +222,9 @@ export async function photoAnalysisStatus(analysisId: string) {
   return (await response.json()) as PhotoAnalysisJob;
 }
 
-export async function deletePhotoAnalysis(analysisId: string) {
+export async function deletePhotoAnalysis(analysisId: string, thumbnailOnly = false) {
   const response = await fetch(
-    `/api/nutrition/photos/${encodeURIComponent(analysisId)}`,
+    `/api/nutrition/photos/${encodeURIComponent(analysisId)}${thumbnailOnly ? "/thumbnail" : ""}`,
     { method: "DELETE", headers: analysisHeaders() },
   );
   if (!response.ok && response.status !== 404)

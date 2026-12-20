@@ -7,9 +7,11 @@ import {
   hashIdempotency,
   MAX_FOOD_PHOTO_BYTES,
   PrivateFoodPhotoStore,
+  type PrivatePhotoManifest,
 } from "./food-image.js";
 import {
   createMealAnalysisProviderFromEnvironment,
+  type MealAnalysis,
   MealAnalysisProvider,
   MealAnalysisProviderError,
 } from "./meal-analysis.js";
@@ -20,15 +22,47 @@ type NutritionPhotoRouterOptions = {
   store?: PrivateFoodPhotoStore;
   provider?: MealAnalysisProvider;
   ephemeral?: (request: express.Request) => boolean;
+  persistResult?: (input: AutomaticNutritionInput) => Promise<string | undefined>;
 };
 
+export type AutomaticNutritionInput = {
+  ownerId: string;
+  analysisId: string;
+  entryId?: string;
+  createdAt: string;
+  occurredOn?: string;
+  timezone?: string;
+  analysis: MealAnalysis;
+  metadata: Record<string, unknown>;
+  thumbnail?: () => Promise<Buffer>;
+};
+
+const occurredOnSchema = z.iso.date().refine((date) =>
+  date >= "2000-01-01" && date <= "2100-12-31").optional();
+
+function requestTimezone(request: express.Request) {
+  const timezone = request.header("X-Kirfit-Timezone");
+  if (!timezone) return "UTC";
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: timezone }).resolvedOptions().timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
 const idempotencyKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
-const inFlight = new Map<string, Promise<unknown>>();
 
 export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions) {
   const router = express.Router();
   const store = options.store || new PrivateFoodPhotoStore();
   const provider = options.provider || createMealAnalysisProviderFromEnvironment();
+  const locked = (handler: (request: express.Request, response: express.Response) => Promise<unknown>) =>
+    asyncHandler((request, response) => {
+      const key = request.params.analysisId
+        ? firstParam(request.params.analysisId)
+        : hashIdempotency(options.ownerId(request), request.header("Idempotency-Key") || "");
+      return store.exclusive(key, () => handler(request, response));
+    });
   const memoryUpload = multer({
     storage: multer.memoryStorage(),
     limits: { files: 1, fileSize: MAX_FOOD_PHOTO_BYTES },
@@ -68,10 +102,21 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
   );
   cleanupTimer.unref();
 
-  const launch = (manifest: Awaited<ReturnType<typeof store.requireOwned>>) => {
-    const flightKey = `${manifest.ownerId}\0job\0${manifest.analysisId}`;
-    if (inFlight.has(flightKey) || !manifest.pendingTask) return;
-    const operation = runPendingTask(manifest, store, provider)
+  const inFlight = new Map<string, Promise<void>>();
+  const launch = (manifest: PrivatePhotoManifest) => {
+    const { analysisId, ownerId } = manifest;
+    if (!manifest.pendingTask) return;
+    const running = inFlight.get(analysisId);
+    if (running) {
+      // A retry or clarification can be queued while the previous task is
+      // still cleaning up its files. Re-read it after cleanup, never replay a snapshot.
+      void running.then(async () => {
+        const current = await store.requireOwned(analysisId, ownerId);
+        if (current.pendingTask && !inFlight.has(analysisId)) launch(current);
+      }).catch(() => undefined);
+      return;
+    }
+    const operation = runPendingTask(manifest, store, provider, options.persistResult)
       .catch((error) => {
         console.error(JSON.stringify({
           event: "nutrition_analysis_job_failed",
@@ -79,8 +124,8 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
           error: error instanceof Error ? error.message : String(error),
         }));
       })
-      .finally(() => inFlight.delete(flightKey));
-    inFlight.set(flightKey, operation);
+      .finally(() => inFlight.delete(analysisId));
+    inFlight.set(analysisId, operation);
   };
 
   void store.listPending().then((jobs) => jobs.forEach(launch)).catch(() => undefined);
@@ -89,6 +134,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
     "/",
     asyncHandler(async (request, response) => {
       const jobs = await store.listByOwner(options.ownerId(request));
+      jobs.filter((job) => job.pendingTask?.kind === "persist").forEach(launch);
       response.json(jobs.map(publicManifest));
     }),
   );
@@ -100,6 +146,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         firstParam(request.params.analysisId),
         options.ownerId(request),
       );
+      if (manifest.pendingTask?.kind === "persist") launch(manifest);
       response.status(manifest.status === "processing" ? 202 : 200).json(
         publicManifest(manifest),
       );
@@ -111,7 +158,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
     analysisLimit,
     identityLimit,
     memoryUpload.single("image"),
-    asyncHandler(async (request, response) => {
+    locked(async (request, response) => {
       const ownerId = options.ownerId(request);
       const ephemeral = options.ephemeral?.(request) ?? false;
       const language = requestLanguage(request);
@@ -135,7 +182,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         );
       }
 
-      const occurredOn = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().parse(
+      const occurredOn = occurredOnSchema.parse(
         request.body.occurredOn || undefined,
       );
       const manifest = await store.create(
@@ -146,6 +193,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         occurredOn,
       );
       const queued = await store.update(manifest.analysisId, ownerId, {
+        timezone: requestTimezone(request),
         pendingTask: {
           kind: "analyze",
           language,
@@ -162,7 +210,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
     analysisLimit,
     identityLimit,
     express.json({ limit: "8kb" }),
-    asyncHandler(async (request, response) => {
+    locked(async (request, response) => {
       const ownerId = options.ownerId(request);
       const idempotencyKey = request.header("Idempotency-Key") || "";
       if (!idempotencyKeyPattern.test(idempotencyKey))
@@ -172,7 +220,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         });
       const { description, occurredOn } = z.strictObject({
         description: z.string().trim().min(2).max(500),
-        occurredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        occurredOn: occurredOnSchema,
       }).parse(request.body);
       if (!provider.analyzeText)
         return response.status(501).json({
@@ -194,6 +242,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         occurredOn,
       );
       const queued = await store.update(manifest.analysisId, ownerId, {
+        timezone: requestTimezone(request),
         pendingTask: {
           kind: "analyze_text",
           language: requestLanguage(request),
@@ -210,7 +259,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
     analysisLimit,
     identityLimit,
     express.json({ limit: "1kb" }),
-    asyncHandler(async (request, response) => {
+    locked(async (request, response) => {
       const ownerId = options.ownerId(request);
       const analysisId = firstParam(request.params.analysisId);
       const manifest = await store.requireOwned(analysisId, ownerId);
@@ -224,7 +273,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
           error: "Text meal analysis is not configured",
           code: "text_analysis_not_supported",
         });
-      if (manifest.status === "completed") return response.json(publicManifest(manifest));
+      if (manifest.status === "completed" || manifest.result || manifest.finalizedAt) return response.json(publicManifest(manifest));
       if (manifest.status === "processing") {
         launch(manifest);
         return response.status(202).json(publicManifest(manifest));
@@ -262,12 +311,27 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
     }),
   );
 
+  // The guest already has a durable local copy. Refinements need only
+  // the trusted structured result, which keeps its original expiry.
+  router.delete(
+    "/:analysisId/thumbnail",
+    locked(async (request, response) => {
+      const analysisId = firstParam(request.params.analysisId);
+      const ownerId = options.ownerId(request);
+      const manifest = await store.requireOwned(analysisId, ownerId);
+      if (!options.ephemeral?.(request) || manifest.entryId || !manifest.result)
+        return response.status(409).json({ code: "guest_estimate_required" });
+      await store.removeThumbnail(analysisId, ownerId);
+      return response.status(204).end();
+    }),
+  );
+
   router.post(
     "/analyze/:analysisId/clarify",
     analysisLimit,
     identityLimit,
     express.json({ limit: "32kb" }),
-    asyncHandler(async (request, response) => {
+    locked(async (request, response) => {
       const ownerId = options.ownerId(request);
       const analysisId = firstParam(request.params.analysisId);
       const idempotencyKey = request.header("Idempotency-Key") || "";
@@ -282,7 +346,7 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
           // Accepted only for rolling UI compatibility. The trusted prior result
           // is always loaded from the owner-protected server manifest.
           priorAnalysis: z.unknown().optional(),
-          clarificationRound: z.number().int().min(0).max(2).optional(),
+          clarificationRound: z.number().int().nonnegative().optional(),
         })
         .parse(request.body);
       if (Object.keys(rawAnswers).length > 12)
@@ -304,14 +368,22 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
       if (manifest.status === "processing")
         return response.status(202).json(publicManifest(manifest));
       const refinementHash = hashIdempotency(ownerId, idempotencyKey);
-      if (manifest.refinementIdempotencyHash === refinementHash)
+      if (manifest.refinementIdempotencyHash === refinementHash ||
+          manifest.previousRefinementHashes?.includes(refinementHash))
         return response.json(publicManifest(manifest));
+      if (manifest.finalizedAt)
+        return response.status(409).json({ code: "clarification_closed" });
       if (!manifest.result)
         return response.status(409).json({
           error: "No completed analysis is available to clarify",
           code: "analysis_not_completed",
           manualEntryAvailable: true,
         });
+      const freeTextOnly = Object.keys(answers).every((key) => key === "additional_context");
+      const prior = manifest.result as MealAnalysis;
+      if (!freeTextOnly && (!prior.clarificationQuestions?.length ||
+          manifest.refinementIdempotencyHash || Number(manifest.providerMetadata?.clarificationRound ?? 0) > 0))
+        return response.status(409).json({ code: "clarification_closed" });
       if (!provider.refine)
         return response.status(501).json({
           status: "manual_required",
@@ -324,6 +396,9 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
         failureCode: undefined,
         failureMessage: undefined,
         retryable: undefined,
+        previousRefinementHashes: manifest.refinementIdempotencyHash
+          ? [...(manifest.previousRefinementHashes || []), manifest.refinementIdempotencyHash]
+          : manifest.previousRefinementHashes,
         pendingTask: {
           kind: "clarify",
           language: requestLanguage(request),
@@ -338,9 +413,25 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
 
   router.delete(
     "/:analysisId",
-    asyncHandler(async (request, response) => {
-      await store.remove(firstParam(request.params.analysisId), options.ownerId(request));
+    locked(async (request, response) => {
+      const analysisId = firstParam(request.params.analysisId);
+      const ownerId = options.ownerId(request);
+      const manifest = await store.requireOwned(analysisId, ownerId);
+      if (manifest.entryId)
+        return response.status(409).json({ code: "delete_diary_entry", entryId: manifest.entryId });
+      await store.remove(analysisId, ownerId);
       return response.status(204).end();
+    }),
+  );
+
+  router.post(
+    "/:analysisId/finalize",
+    locked(async (request, response) => {
+      const analysisId = firstParam(request.params.analysisId);
+      const ownerId = options.ownerId(request);
+      const manifest = await store.requireOwned(analysisId, ownerId);
+      if (!manifest.entryId) return response.status(409).json({ code: "entry_required" });
+      return response.json(publicManifest(await store.finalize(analysisId, ownerId, manifest.entryId)));
     }),
   );
 
@@ -369,12 +460,18 @@ export function createNutritionPhotoRouter(options: NutritionPhotoRouterOptions)
 }
 
 async function runPendingTask(
-  manifest: Awaited<ReturnType<PrivateFoodPhotoStore["requireOwned"]>>,
+  manifest: PrivatePhotoManifest,
   store: PrivateFoodPhotoStore,
   provider: MealAnalysisProvider,
+  persistResult?: NutritionPhotoRouterOptions["persistResult"],
 ) {
   const task = manifest.pendingTask;
   if (!task) return;
+  const { analysisId, ownerId } = manifest;
+  if (task.kind === "persist") return store.exclusive(analysisId, async () => {
+    const current = await store.requireOwned(analysisId, ownerId);
+    if (current.pendingTask?.kind === "persist") await persistEstimate(current, store, persistResult);
+  });
   const startedAt = Date.now();
   await writeNutritionAnalysisLog({
     event: "nutrition_analysis_started",
@@ -396,7 +493,7 @@ async function runPendingTask(
             task.language,
           )
       : await provider.refine!(
-          manifest.result as any,
+          manifest.result as MealAnalysis,
           task.answers,
           undefined,
           task.language,
@@ -406,19 +503,26 @@ async function runPendingTask(
       : Number(manifest.providerMetadata?.clarificationRound ?? 0);
     const analysis = task.kind === "clarify"
       ? { ...result.analysis, clarificationQuestions: [] }
-      : result.analysis;
-    await store.update(manifest.analysisId, manifest.ownerId, {
-      status: "completed",
-      result: analysis,
-      providerMetadata: { ...result.metadata, clarificationRound },
-      failureCode: undefined,
-      failureMessage: undefined,
-      retryable: undefined,
-      pendingTask: undefined,
-      refinementIdempotencyHash:
-        task.kind === "clarify"
-          ? task.refinementIdempotencyHash
-          : manifest.refinementIdempotencyHash,
+      : {
+          ...result.analysis,
+          clarificationQuestions: result.analysis.clarificationQuestions.map(
+            (question) => ({ ...question, required: false }),
+          ),
+        };
+    await store.exclusive(analysisId, async () => {
+      const current = await store.requireOwned(analysisId, ownerId);
+      if (current.finalizedAt) return; // A manual edit won while the provider was running.
+      // Keep the result durable so a database retry never calls the provider twice.
+      const ready = await store.update(analysisId, ownerId, {
+        result: analysis,
+        providerMetadata: { ...result.metadata, clarificationRound },
+        failureCode: undefined,
+        failureMessage: undefined,
+        retryable: undefined,
+        pendingTask: { kind: "persist" },
+        refinementIdempotencyHash: task.kind === "clarify" ? task.refinementIdempotencyHash : undefined,
+      });
+      await persistEstimate(ready, store, persistResult);
     });
     await writeNutritionAnalysisLog({
       event: "nutrition_analysis_completed",
@@ -433,14 +537,26 @@ async function runPendingTask(
     }).catch(() => undefined);
   } catch (error) {
     const providerError = error instanceof MealAnalysisProviderError;
-    await store.update(manifest.analysisId, manifest.ownerId, {
-      status: "manual_required",
-      failureCode: providerError ? error.code : "internal_error",
-      failureMessage: providerError
-        ? error.message
-        : "Meal analysis could not be completed; retry or enter it manually",
-      retryable: providerError ? error.retryable : true,
-      pendingTask: undefined,
+    await store.exclusive(analysisId, async () => {
+      const current = await store.requireOwned(analysisId, ownerId);
+      if (current.finalizedAt || current.pendingTask?.kind === "persist") return;
+      await store.update(analysisId, ownerId, {
+        status: "manual_required",
+        failureCode: providerError ? error.code : "internal_error",
+        failureMessage: providerError
+          ? error.message
+          : "Meal analysis could not be completed; retry or enter it manually",
+        retryable: providerError ? error.retryable : true,
+        pendingTask: undefined,
+        ...(task.kind === "clarify" ? {
+          refinementIdempotencyHash: task.refinementIdempotencyHash,
+          providerMetadata: {
+            ...current.providerMetadata,
+            clarificationRound: Number(current.providerMetadata?.clarificationRound ?? 0) + 1,
+          },
+          result: { ...current.result as MealAnalysis, clarificationQuestions: [] },
+        } : {}),
+      });
     });
     const failureEvent = {
       event: "nutrition_analysis_provider_failed",
@@ -465,19 +581,52 @@ async function runPendingTask(
     if (task.kind === "analyze") {
       // The bounded derivative is deleted after the provider finishes. The
       // private thumbnail and manifest remain available for asynchronous review.
-      await store.removeAnalysisImage(manifest.analysisId, manifest.ownerId).catch(
-        () => undefined,
-      );
-      if (!task.retainThumbnail)
-        await store.removeThumbnail(manifest.analysisId, manifest.ownerId).catch(
-          () => undefined,
-        );
+      await store.exclusive(analysisId, async () => {
+        await store.removeAnalysisImage(analysisId, ownerId);
+        if (!task.retainThumbnail) await store.removeThumbnail(analysisId, ownerId);
+      }).catch(() => undefined);
     }
   }
 }
 
+async function persistEstimate(
+  manifest: PrivatePhotoManifest,
+  store: PrivateFoodPhotoStore,
+  persistResult: NutritionPhotoRouterOptions["persistResult"],
+) {
+  const { ownerId, analysisId, createdAt, occurredOn, timezone } = manifest;
+  const analysis = manifest.result as MealAnalysis;
+  let entryId = manifest.entryId;
+  if (persistResult) {
+    try {
+      entryId = await persistResult({
+        ownerId, analysisId, entryId, createdAt, occurredOn, timezone, analysis,
+        metadata: manifest.providerMetadata || {},
+        thumbnail: manifest.thumbnailFile ? () => store.thumbnail(analysisId, ownerId) : undefined,
+      });
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "nutrition_analysis_entry_persist_failed",
+        analysisId,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+      return;
+    }
+  }
+  // Keep the result available for free-text corrections until a manual
+  // edit finalizes it. Guest corrections never extend the original expiry.
+  await store.update(analysisId, ownerId, {
+    status: "completed",
+    entryId,
+    pendingTask: undefined,
+    ...(entryId ? { expiresAt: "9999-12-31T23:59:59.999Z" } : {}),
+    ...(ownerId.startsWith("guest-") ? { description: undefined } : {}),
+  });
+}
+
 function publicManifest(manifest: {
   analysisId: string;
+  entryId?: string;
   status: string;
   result?: unknown;
   providerMetadata?: Record<string, unknown>;
@@ -493,6 +642,7 @@ function publicManifest(manifest: {
 }) {
   return {
     analysisId: manifest.analysisId,
+    entryId: manifest.entryId,
     status: manifest.status,
     createdAt: manifest.createdAt,
     occurredOn: manifest.occurredOn,

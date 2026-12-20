@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # The root lockfile covers both npm workspaces.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      prisma:
+        patterns:
+          - "prisma"
+          - "@prisma/client"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
