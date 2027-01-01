@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Check,
+  Download,
   Dumbbell,
   Eye,
   EyeOff,
@@ -1701,8 +1702,9 @@ function RestTimer({
     </div>
   );
 }
-function History({ resume }: { resume: () => void }) {
+export function History({ resume }: { resume: () => void }) {
   const [rows, setRows] = useState<Session[]>(),
+    [exportState, setExportState] = useState<"idle" | "loading" | "error">("idle"),
     [resumeError, setResumeError] = useState(""),
     [deleteTarget, setDeleteTarget] = useState<Session>(),
     [deleting, setDeleting] = useState(false);
@@ -1713,6 +1715,28 @@ function History({ resume }: { resume: () => void }) {
     );
   }, []);
   if (!rows) return <Loading />;
+  async function downloadHistory() {
+    setExportState("loading");
+    try {
+      const workouts = await api("/history/export");
+      const exportedAt = new Date().toISOString();
+      const file = new Blob([JSON.stringify({ exportedAt, workouts }, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(file);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `kir-fit-workout-history-${exportedAt.slice(0, 10)}.json`;
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      setExportState("idle");
+    } catch {
+      setExportState("error");
+    }
+  }
   const today = new Date();
   const localDate = `${today.getFullYear()}-${String(
     today.getMonth() + 1,
@@ -1727,8 +1751,28 @@ function History({ resume }: { resume: () => void }) {
     );
   };
   return (
-    <section>
-      <Header title={tr("history")} />
+    <section lang={getLanguage()}>
+      <Header title={tr("history")}>
+        <DismissibleMenu className="workout-menu">
+          <summary aria-label={tr("historyMenu")}>
+            <Ellipsis />
+          </summary>
+          <div>
+            <button
+              type="button"
+              title={tr("exportHistoryHint")}
+              disabled={exportState === "loading" || !rows.some((row) => row.status === "completed")}
+              onClick={downloadHistory}
+            >
+              <Download /> {tr("exportHistory")}
+            </button>
+          </div>
+        </DismissibleMenu>
+      </Header>
+      {exportState === "loading" && <p role="status">{tr("exportingHistory")}</p>}
+      {exportState === "error" && (
+        <p className="error" role="alert">{tr("exportHistoryError")}</p>
+      )}
       {resumeError && <p className="error">{resumeError}</p>}
       <div className="list">
         {rows.map((s) => (
@@ -2447,16 +2491,16 @@ function Admin({ logout }: { logout: () => void }) {
     </section>
   );
 }
-function Header({ title, subtitle }: { title: string; subtitle?: string }) {
+function Header({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
     <header>
       <div>
         <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
       </div>
-      <div className="brandmark">
+      {children ?? <div className="brandmark">
         <Dumbbell />
-      </div>
+      </div>}
     </header>
   );
 }

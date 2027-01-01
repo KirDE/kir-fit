@@ -1,5 +1,6 @@
 import express from "express";
 import { analogueIds } from "./analogues.js";
+import { exportWorkout } from "./history-export.js";
 import { starterExerciseIds } from "./catalog.js";
 import { registerWorkoutPlanRoutes, programInclude } from "./workout-plans.js";
 import cors from "cors";
@@ -1177,6 +1178,34 @@ app.get(
       take: 100,
     });
     res.json(rows.map(serializeSession));
+  }),
+);
+app.get(
+  "/api/history/export",
+  auth,
+  asyncRoute(async (req, res) => {
+    const rows = await prisma.workoutSession.findMany({
+      where: { userId: userId(req), status: "completed" },
+      orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true, startedAt: true, finishedAt: true,
+        template: { select: { name: true } },
+        exercises: {
+          where: { sets: { some: {} } },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            exercise: { select: { id: true, nameEn: true } },
+            customName: true, measurementUnit: true,
+            sets: {
+              orderBy: { setNumber: "asc" },
+              select: { setNumber: true, weight: true, reps: true, rir: true, completedAt: true },
+            },
+          },
+        },
+      },
+    });
+    res.set("Cache-Control", "no-store");
+    res.json(rows.map((row) => ({ ...exportWorkout(row), summary: sessionSummary(row) })));
   }),
 );
 app.get(
