@@ -6,6 +6,7 @@ The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A miss
 
 - Use Linux with systemd credentials and mount namespaces, Python 3.11+, GnuPG with `--recipient-file`, coreutils and PostgreSQL 15 tools under `/usr/lib/postgresql/15/bin`. The service and offline verifier require `cryptography` with Ed25519 support for the system Python (Debian package `python3-cryptography`).
 - Confirm the local peer rule for OS user `postgres` and database role `postgres`. The job uses the Unix socket in `/var/run/postgresql`, port 5433 and database `fit_prod`. It checks the server major version, cluster name `15/main`, port, database, user, local connection and primary status. It ignores application connection settings. Both `public` and `prisma` must contain tables and have no invalid indexes.
+- On the target running systemd 257.13, the bounding set alone left `CAP_SETUID` ineffective. `AmbientCapabilities=CAP_SETUID` lets the backup process drop to `postgres` before launching PostgreSQL tools. During a manual run, inspect `/proc/<pid>/status` for the service's `psql` or `pg_dump` child. The second value on the `Uid` line must match `id -u postgres`. Require zero for `CapPrm`, `CapEff` and `CapAmb`, and 1 for `NoNewPrivs`.
 - Check that `/opt/kir-fit/repo/.env` is a nonempty regular file. It is archived as data and never sourced. Confirm the three mountpoints with the command below. Each must be `/var/lib/docker/volumes/<name>/_data`. The job reads these paths directly without pausing the application.
 
 ```sh

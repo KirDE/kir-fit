@@ -29,5 +29,6 @@ ProtectHome=true
 PrivateDevices=true
 NoNewPrivileges=true
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID
+AmbientCapabilities=CAP_SETUID
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LimitCORE=0
