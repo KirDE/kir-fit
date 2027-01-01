@@ -13,12 +13,12 @@ docker volume inspect --format '{{.Name}} {{.Mountpoint}}' \
   repo_uploads repo_nutrition_private repo_analysis_logs
 ```
 
-- The private tmpfs limit is half of RAM. Allow room for the database dump and its ciphertext during database encryption. Once the plaintext dump is removed, the uncompressed files tar may use at most half the remaining free space, including tar headers and padding. The other half must fit its ciphertext and GPG overhead. Insufficient space fails the run. Use a host with swap disabled or encrypted. The service discards its mount on exit, including forced termination.
+- The private tmpfs limit is half of RAM. Allow room for the database dump and its ciphertext during database encryption. The database archive must fit locally. After plaintext database cleanup, the job budgets half the remaining space for the files tar and reserves the rest for encryption. If the files tar or its ciphertext runs out of space, the job switches to streaming. Use a host with swap disabled or encrypted. The service discards its mount on exit, including forced termination.
 - Provision the dedicated NAS folder `/Storage/Backups/OpenClaw/telegram/<chat-id>/<topic-id>/tasks/kir-fit-daily-backup` using the recorded Fit topic identifiers. Use a dedicated account scoped to this folder. Require explicit FTPS with one of the trust modes below, passive data connections, AUTH TLS, PROT P, MKD, STOR, RETR, rename, MLSD and DELE. The absolute folder must be visible under that exact path. The job creates one UTC timestamp directory per run.
 
 ## Verify locally before installation
 
-Run from the repository root in an isolated Linux test environment as an unprivileged user with writable tmpfs at `/dev/shm`. The first command uses archive fixtures, mocked FTP transfers and in-memory TLS handshakes with disposable certificates. The second needs PostgreSQL 15 server and client binaries, GPG and permission to create local Unix sockets.
+Run from the repository root in an isolated Linux test environment as an unprivileged user with writable tmpfs at `/dev/shm`. The first command uses archive fixtures, mocked FTP transfers and in-memory TLS handshakes with disposable certificates. The streaming tests force both capacity failures and exercise real subprocess pipes with a stand-in for GPG. The second command needs PostgreSQL 15 server and client binaries, GPG and permission to create local Unix sockets.
 
 ```sh
 python3 -B -m unittest discover -s tests/backup -v
@@ -66,12 +66,26 @@ install -o root -g root -m 0600 backup.py /usr/local/lib/kir-fit-backup/backup.p
 install -o root -g root -m 0644 kir-fit-backup.service kir-fit-backup.timer /etc/systemd/system/
 systemd-analyze verify /etc/systemd/system/kir-fit-backup.service /etc/systemd/system/kir-fit-backup.timer
 systemctl daemon-reload
-systemctl start kir-fit-backup.service
+receipt=/var/lib/kir-fit-backup/last-success.json
+previous=none
+if [ -f "$receipt" ]; then
+    previous=$(sha256sum "$receipt")
+fi
+started=$(date -u +%s)
+rc=0
+systemctl start --wait kir-fit-backup.service || rc=$?
 systemctl show kir-fit-backup.service -p Result -p ExecMainStatus
-cat /var/lib/kir-fit-backup/last-success.json
+test "$rc" -eq 0
+test "$(systemctl show kir-fit-backup.service -p Result --value)" = success
+test "$(systemctl show kir-fit-backup.service -p ExecMainStatus --value)" = 0
+test -s "$receipt"
+test "$(sha256sum "$receipt")" != "$previous"
+taken=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["takenAt"])' < "$receipt")
+test "$(date -d "$taken" +%s)" -ge "$started"
+cat "$receipt"
 ```
 
-Confirm a fresh `takenAt`, two nonempty archives and matching sizes in the NAS timestamp directory. Then run the following.
+With `Type=exec`, use `--wait` to wait for completion. Enable the timer only after all checks pass. Require `Result=success`, `ExecMainStatus=0` and a newly written receipt whose `takenAt` is at or after the manual start. A failed run can leave an older success receipt in place. Confirm both archives are nonempty and their sizes match the receipt in the corresponding NAS timestamp directory before continuing.
 
 ```sh
 systemctl enable --now kir-fit-backup.timer
@@ -88,7 +102,7 @@ Before encryption the job compares both inventories, including table data. It ig
 
 ### Live file capture
 
-The job builds a private tar in tmpfs. It lists each directory once and opens entries relative to their directory descriptors without following links. New names after that listing wait for the next run. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
+The job normally builds a private tar in tmpfs. Each capture traverses each directory once and opens entries relative to their directory descriptors without following links. New names after that listing wait for the next run. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
 
 The capture rules follow the application's write patterns. Each file has its own capture time, which can differ from the database snapshot.
 
@@ -99,7 +113,17 @@ The capture rules follow the application's write patterns. Each file has its own
 
 On a transient capture error (`EAGAIN` or `ESTALE`), the job discards the partial tar and retries staging once. Once staging succeeds, the job closes the writer, opens the tar read-only and unlinks it. GPG reads only this private snapshot. Closing the reader releases the plaintext, including on encryption failure.
 
+### Streaming when the files archive exceeds tmpfs capacity
+
+If staging reaches its budget or local file encryption reports `ENOSPC`, the job discards the incomplete local files archive and keeps the encrypted database archive. It starts a fresh traversal using the same source checks. The tar flows through GPG to the files `.part` object over the same protected FTPS connection. No complete files tar or files ciphertext is retained locally in this mode. Allow enough transfer bandwidth for both upload and read-back within the one-hour attempt.
+
+For each file the producer counts and hashes exactly the initial bytes fed to tar. It rereads that extent from the pinned descriptor and checks its SHA-256. A transient capture error permits one fresh traversal and replacement of the unfinished files part after the previous transfer has closed. A source error, failed GPG process or interrupted transfer prevents publication. Incomplete remote parts can remain for inspection.
+
+Uploads, images and logs are processed in chunks regardless of size. The job still parses individual nutrition manifests to validate image references. To bound that JSON buffer, a single manifest above 8 MiB fails validation in either mode. The job never skips the manifest or publishes a truncated archive.
+
 ### Service retries
+
+On systemd 255, `Type=exec` supports `RestartForceExitStatus=75`. `RuntimeMaxSec=1h` limits each running attempt to one hour.
 
 Systemd waits five minutes before retrying an abnormal termination, timeout or temporary failure (exit 75). The unit permits three starts in four hours, including the original start and any manual starts. Temporary failures include exhausted staging retries, network interruptions, temporary DNS errors and transient FTP replies. Invalid credentials or certificates, unsafe sources and verification failures do not request a retry. Each retry starts with fresh private storage and a new timestamp.
 
@@ -107,7 +131,7 @@ After both read-backs and final renames, the service creates a private `pair-ver
 
 ### Transfer and recovery
 
-The job uploads each encrypted file with a temporary `.part` suffix and compares every downloaded byte including the end of the stream. It renames both only after both comparisons pass. Only then can it delete files strictly older than 30 days by UTC timestamp. Only regular files with either exact name below inside their matching timestamp directory qualify. Other files, incomplete uploads and directories stay untouched. Ignore incomplete pairs. Investigate leftover partial uploads separately.
+The job uploads each encrypted file with a temporary `.part` suffix. For local archives it compares every downloaded byte including the end of the stream. For a streamed archive it measures ciphertext length and SHA-256 on send, then independently computes both during a full download. Both values must match. The job renames the pair only after both archives pass verification. Only then can it delete files strictly older than 30 days by UTC timestamp. Only regular files with either exact name below inside their matching timestamp directory qualify. Other files, incomplete uploads and directories stay untouched. Ignore incomplete pairs. Investigate leftover partial uploads separately.
 
 The root-only status is replaced atomically after successful rotation and local cleanup. It contains the UTC start time, encrypted filenames, sizes and SHA-256 digests. A failure leaves the previous success intact. Monitor the service result and status age together. Inspect `journalctl -u kir-fit-backup.service` for failures. The job suppresses private diagnostics. Check space, source availability, credential provisioning, certificate validity and NAS permissions before retrying the service.
 

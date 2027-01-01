@@ -16,7 +16,9 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,6 +32,7 @@ UUID4 = r"(?i:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12
 PHOTO_JOB = rf"repo_nutrition_private/{UUID4}"
 MANIFEST = re.compile(rf"{PHOTO_JOB}/manifest\.json")
 MANIFEST_TMP = re.compile(rf"{PHOTO_JOB}/manifest\.json\.{UUID4}\.tmp")
+MANIFEST_PARSE_BYTES = 8 * 1024 * 1024
 PHOTO = re.compile(rf"{PHOTO_JOB}/{UUID4}\.(analysis|thumbnail)\.jpg")
 UPLOAD = re.compile(rf"repo_uploads/{UUID4}(?:\.[^./]*)?")
 STATE = Path("/var/lib/kir-fit-backup/last-success.json")
@@ -155,6 +158,50 @@ def database(work):
     return dump, controls
 
 
+class FileTar(tarfile.TarFile):
+    def addfile(self, tarinfo, fileobj=None):
+        super().addfile(tarinfo, fileobj)
+        # A write-only tar never needs the accumulated index of prior members.
+        self.members.clear()
+
+
+class HashedReader:
+    def __init__(self, source):
+        self.source = source
+        self.hash = hashlib.sha256()
+        self.size = 0
+
+    def read(self, size):
+        block = self.source.read(size)
+        self.hash.update(block)
+        self.size += len(block)
+        return block
+
+
+def verify_prefix(fd, size, *, manifest, snapshot=None, captured=None):
+    # Re-read only the original extent, even if the analysis log keeps growing.
+    if manifest and size > MANIFEST_PARSE_BYTES:
+        raise ValueError("Nutrition manifest exceeds safe JSON parsing budget")
+    second = hashlib.sha256() if captured is not None else None
+    contents = bytearray() if manifest else None
+    chunk = 1024 * 1024
+    for offset in range(0, size, chunk):
+        length = min(size - offset, chunk)
+        block = os.pread(fd, length, offset)
+        if len(block) != length:
+            raise RuntimeError("File truncated during backup")
+        if captured is not None:
+            second.update(block)
+        elif block != snapshot.read(length):
+            raise RuntimeError("File contents changed during backup")
+        if manifest:
+            contents.extend(block)
+    if captured is not None and (captured.size != size or captured.hash.digest() != second.digest()):
+        raise RuntimeError("File contents changed during backup")
+    if manifest:
+        return json.loads(contents)
+
+
 class SnapshotFile(io.BufferedRandom):
     def __init__(self, path, limit):
         super().__init__(io.FileIO(path, "x+"))
@@ -171,18 +218,10 @@ class SnapshotFile(io.BufferedRandom):
         # captured prefix even on filesystems with coarse timestamp resolution.
         end = self.tell()
         self.seek(end - size - (-size % tarfile.BLOCKSIZE))
-        contents = bytearray() if manifest else None
-        chunk = 1024 * 1024
-        for offset in range(0, size, chunk):
-            length = min(size - offset, chunk)
-            block = os.pread(fd, length, offset)
-            if len(block) != length or block != self.read(length):
-                raise RuntimeError("File contents changed during backup")
-            if manifest:
-                contents.extend(block)
-        self.seek(end)
-        if manifest:
-            return json.loads(contents)
+        try:
+            return verify_prefix(fd, size, manifest=manifest, snapshot=self)
+        finally:
+            self.seek(end)
 
 
 def check_manifest_inode(parent, fd, before, copied):
@@ -249,8 +288,9 @@ def add_tree(archive, parent, name, label, directory):
     # Anchor every lookup to an open directory. Never follow links from the
     # mutable checkout or a volume, including during concurrent replacement.
     entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
-    staged = isinstance(archive.fileobj, SnapshotFile)
-    manifest = staged and MANIFEST.fullmatch(label) is not None
+    live = isinstance(archive, FileTar)
+    streaming = live and not isinstance(archive.fileobj, SnapshotFile)
+    manifest = live and MANIFEST.fullmatch(label) is not None
     photo_job = re.fullmatch(PHOTO_JOB, label)
     if photo_job and not stat.S_ISDIR(entry.st_mode):
         raise ValueError("Unsafe nutrition job")
@@ -275,35 +315,43 @@ def add_tree(archive, parent, name, label, directory):
         if stat.S_ISDIR(before.st_mode) and directory is not False:
             info.type = tarfile.DIRTYPE
             archive.addfile(info)
-            # New entries after this listing belong to a later run. A listed
-            # entry that cannot be opened is still an error.
-            children = sorted(os.listdir(fd))
-            if photo_job and "manifest.json" not in children:
-                raise BlockingIOError(errno.EAGAIN, "Nutrition job not yet published")
-            for child in children:
-                value = add_child(archive, fd, child, f"{label}/{child}")
-                if staged and photo_job and child == "manifest.json":
-                    check_manifest_images(value, name, children)
+            # Avoid keeping a whole volume's names in RAM while streaming.
+            # A job directory needs its listing for manifest reference checks.
+            if streaming and not photo_job:
+                with os.scandir(fd) as entries:
+                    for child in entries:
+                        add_child(archive, fd, child.name, f"{label}/{child.name}")
+            else:
+                children = sorted(os.listdir(fd))
+                if photo_job and "manifest.json" not in children:
+                    raise BlockingIOError(errno.EAGAIN, "Nutrition job not yet published")
+                for child in children:
+                    value = add_child(archive, fd, child, f"{label}/{child}")
+                    if live and photo_job and child == "manifest.json":
+                        check_manifest_images(value, name, children)
         elif stat.S_ISREG(before.st_mode) and directory is not True:
             if directory is False and not before.st_size:
                 raise ValueError("Empty configuration")
             info.size = before.st_size
             with os.fdopen(fd, "rb", buffering=0, closefd=False) as data:
                 # addfile copies exactly info.size bytes and fails on short reads.
-                archive.addfile(info, data)
+                reader = HashedReader(data) if streaming else data
+                archive.addfile(info, reader)
             copied = os.fstat(fd)
-            if staged:
+            if streaming:
+                contents = verify_prefix(fd, info.size, manifest=manifest, captured=reader)
+            elif live:
                 contents = archive.fileobj.verify_copy(fd, info.size, manifest=manifest)
             if manifest:
                 check_manifest_inode(parent, fd, before, copied)
                 return contents
             after = os.fstat(fd)
-            if staged and label == APPEND_LOG and after.st_size > before.st_size:
+            if live and label == APPEND_LOG and after.st_size > before.st_size:
                 if (not before.st_size <= copied.st_size <= after.st_size
                         or after.st_mode != before.st_mode or after.st_uid != before.st_uid
                         or after.st_gid != before.st_gid):
                     raise RuntimeError("Log changed during backup")
-            elif staged and UPLOAD.fullmatch(label) and after.st_size > before.st_size:
+            elif live and UPLOAD.fullmatch(label) and after.st_size > before.st_size:
                 raise BlockingIOError(errno.EAGAIN, "Upload still being written")
             elif any(s.st_size != before.st_size or s.st_ctime_ns != before.st_ctime_ns
                      or s.st_mtime_ns != before.st_mtime_ns for s in (copied, after)):
@@ -331,15 +379,19 @@ def add_source(archive, path, label, directory):
         os.close(parent)
 
 
+def write_files(archive):
+    add_source(archive, ENV_FILE, ".env", False)
+    for name in NAMES:
+        add_source(archive, VOLUMES / name / "_data", name, True)
+
+
 def stage_files(work, path):
     # Reserve half the remaining private tmpfs for ciphertext and GPG overhead.
     space = os.statvfs(work)
     limit = space.f_bavail * space.f_frsize // 2
     with SnapshotFile(path, limit) as output:
-        with tarfile.open(fileobj=output, mode="w") as archive:
-            add_source(archive, ENV_FILE, ".env", False)
-            for name in NAMES:
-                add_source(archive, VOLUMES / name / "_data", name, True)
+        with FileTar.open(fileobj=output, mode="w") as archive:
+            write_files(archive)
 
 
 @contextmanager
@@ -360,18 +412,43 @@ def file_snapshot(work):
                 return
 
 
+def gpg_command(work, key, output):
+    return ["/usr/bin/gpg", "--no-options", "--batch", "--no-autostart",
+            "--homedir", work, "--recipient-file", key, "--output", output, "--encrypt"]
+
+
+def out_of_space(errors):
+    # GPG owns the output descriptor. Drain its private C-locale diagnostics
+    # concurrently, keeping only the capacity indication, never the text.
+    full = False
+    for line in errors:
+        if b"No space left on device" in line:
+            full = True
+    return full
+
+
 def encrypt(work, key, name, sources=None, *, snapshot=None):
     path = work / name
-    with sp.Popen(["/usr/bin/gpg", "--no-options", "--batch", "--no-autostart",
-                   "--homedir", work, "--recipient-file", key, "--output", path, "--encrypt"],
-                  stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL) as gpg:
-        if snapshot is not None:
-            shutil.copyfileobj(snapshot, gpg.stdin)
-        else:
+    with sp.Popen(gpg_command(work, key, path), stdin=sp.PIPE, stdout=sp.DEVNULL,
+                  stderr=sp.PIPE if snapshot is not None else sp.DEVNULL,
+                  env={**os.environ, "LC_ALL": "C"}) as gpg:
+        if snapshot is None:
             with tarfile.open(fileobj=gpg.stdin, mode="w|") as archive:
                 for source, label, directory in sources:
                     add_source(archive, source, label, directory)
-        gpg.stdin.close()
+            gpg.stdin.close()
+        else:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                full = pool.submit(out_of_space, gpg.stderr)
+                try:
+                    with gpg.stdin:
+                        shutil.copyfileobj(snapshot, gpg.stdin)
+                except BrokenPipeError:
+                    if full.result():
+                        raise OSError(errno.ENOSPC, "File ciphertext exceeds tmpfs")
+                    raise
+                if full.result():
+                    raise OSError(errno.ENOSPC, "File ciphertext exceeds tmpfs")
         if gpg.wait() or not path.stat().st_size:
             raise RuntimeError("Encryption failed")
     return path
@@ -381,6 +458,13 @@ def archive_names(stamp):
     return f"kir-fit-pg-{stamp}.tar.gpg", f"kir-fit-files-{stamp}.tar.gpg"
 
 
+@dataclass(frozen=True)
+class StreamFiles:
+    work: Path
+    key: Path
+    name: str
+
+
 def archives(work, key, stamp):
     db_name, files_name = archive_names(stamp)
     dump, controls = database(work)
@@ -388,12 +472,73 @@ def archives(work, key, stamp):
                  [(dump, dump.name, False), (controls, controls.name, False)])
     dump.unlink()
     controls.unlink()
-    with file_snapshot(work) as snapshot:
-        files = encrypt(work, key, files_name, snapshot=snapshot)
+    try:
+        with file_snapshot(work) as snapshot:
+            files = encrypt(work, key, files_name, snapshot=snapshot)
+    except OSError as error:
+        if error.errno != errno.ENOSPC:
+            raise
+        (work / files_name).unlink(missing_ok=True)
+        files = StreamFiles(work, key, files_name)
     return db, files
 
 
+def feed_gpg(pipe):
+    with pipe, FileTar.open(fileobj=pipe, mode="w|") as archive:
+        write_files(archive)
+
+
+def stream_upload(ftp, files):
+    part = files.name + ".part"
+    for attempt in range(2):
+        sent = hashlib.sha256()
+        size = 0
+
+        def measure(block):
+            nonlocal size
+            sent.update(block)
+            size += len(block)
+
+        with sp.Popen(gpg_command(files.work, files.key, "-"), stdin=sp.PIPE,
+                      stdout=sp.PIPE, stderr=sp.DEVNULL) as gpg:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                producer = pool.submit(feed_gpg, gpg.stdin)
+                try:
+                    ftp.storbinary("STOR " + part, gpg.stdout, callback=measure)
+                    if gpg.stdout.read(1):
+                        raise RuntimeError("Incomplete ciphertext upload")
+                except BaseException:
+                    # Release the producer if the consumer stops draining stdout.
+                    gpg.kill()
+                    raise
+                result = gpg.wait()
+                try:
+                    producer.result()
+                except OSError as error:
+                    if attempt or error.errno not in (errno.EAGAIN, errno.ESTALE):
+                        raise
+                    continue  # STOR completed. Replace only this unfinished part.
+                if result or not size:
+                    raise RuntimeError("Streaming encryption failed")
+                break
+
+    received = hashlib.sha256()
+    count = 0
+
+    def compare(block):
+        nonlocal count
+        received.update(block)
+        count += len(block)
+
+    ftp.retrbinary("RETR " + part, compare)
+    if count != size or received.digest() != sent.digest():
+        raise ValueError("Streamed ciphertext read-back mismatch")
+    return {"name": files.name, "bytes": size, "sha256": sent.hexdigest()}
+
+
 def verify_upload(ftp, path):
+    if isinstance(path, StreamFiles):
+        return stream_upload(ftp, path)
     with path.open("rb") as data:
         ftp.storbinary("STOR " + path.name + ".part", data)
         data.seek(0)
@@ -405,6 +550,7 @@ def verify_upload(ftp, path):
         ftp.retrbinary("RETR " + path.name + ".part", compare)
         if data.read(1):
             raise ValueError("Truncated read-back")
+    return {"name": path.name, "bytes": path.stat().st_size, "sha256": digest(path)}
 
 
 def rotate(ftp, cutoff):
@@ -497,14 +643,14 @@ def transfer(config, pair, taken, on_verified=None):
         ftp.cwd(folder)
         ftp.mkd(stamp)
         ftp.cwd(f"{folder}/{stamp}")
-        for path in pair:
-            verify_upload(ftp, path)
+        receipts = [verify_upload(ftp, path) for path in pair]
         for path in pair:
             ftp.rename(path.name + ".part", path.name)
         if on_verified is not None:
             on_verified()
         ftp.cwd(folder)
         rotate(ftp, taken - timedelta(days=30))
+    return receipts
 
 
 def publish(status):
@@ -528,9 +674,8 @@ def run(on_verified=None):
     taken = datetime.now(timezone.utc).replace(microsecond=0)
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         pair = archives(Path(tmp), creds / "public-key.asc", taken.strftime(STAMP))
-        transfer(config, pair, taken, on_verified)
-        status = {"takenAt": taken.isoformat(), "archives": [
-            {"name": p.name, "bytes": p.stat().st_size, "sha256": digest(p)} for p in pair]}
+        receipts = transfer(config, pair, taken, on_verified)
+        status = {"takenAt": taken.isoformat(), "archives": receipts}
     publish(status)
 
 

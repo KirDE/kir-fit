@@ -6,7 +6,7 @@ StartLimitIntervalSec=4h
 StartLimitBurst=3
 
 [Service]
-Type=oneshot
+Type=exec
 User=root
 UMask=0077
 LoadCredential=nas.json:/etc/kir-fit-backup/nas.json
@@ -29,4 +29,4 @@ NoNewPrivileges=true
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LimitCORE=0
-TimeoutStartSec=1h
+RuntimeMaxSec=1h
