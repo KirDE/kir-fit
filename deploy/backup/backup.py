@@ -263,7 +263,8 @@ def verify_prefix(fd, size, *, manifest, snapshot=None, captured=None):
 
 class SnapshotFile(io.BufferedRandom):
     def __init__(self, path, limit):
-        super().__init__(io.FileIO(path, "x+"))
+        super().__init__(io.FileIO(path, "x+") if path is not None else
+                         tempfile.TemporaryFile(dir="/tmp", buffering=0))
         self.remaining = limit
 
     def write(self, block):
@@ -283,6 +284,13 @@ class SnapshotFile(io.BufferedRandom):
             self.seek(end)
 
 
+class JobChanged(BlockingIOError):
+    """A publication or cleanup race that can be retried on the pinned job."""
+
+    def __init__(self, message):
+        super().__init__(errno.EAGAIN, message)
+
+
 def check_manifest_inode(parent, fd, before, copied):
     # writeJsonAtomic can unlink the open inode by renaming a new regular
     # file over it. Only the link count and ctime may change on that inode.
@@ -295,7 +303,7 @@ def check_manifest_inode(parent, fd, before, copied):
         if current.st_nlink == 1:
             break
     else:
-        raise BlockingIOError(errno.EAGAIN, "Manifest rotating during lookup")
+        raise JobChanged("Manifest rotating during lookup")
     replaced = not os.path.samestat(before, current)
     if replaced:
         final = os.fstat(fd)  # The rename can occur between fstat and stat.
@@ -322,7 +330,52 @@ def check_manifest_images(manifest, job, children):
         # Check the captured listing. Cleanup can already have removed a
         # successfully captured derivative from the live directory.
         if image not in children:
-            raise BlockingIOError(errno.EAGAIN, "Missing nutrition image")
+            raise JobChanged("Missing nutrition image")
+
+
+def job_present(parent, name, expected):
+    try:
+        current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(current.st_mode):
+        raise ValueError("Unsafe nutrition job")
+    if expected is not None and not os.path.samestat(expected, current):
+        raise RuntimeError("Nutrition job replaced during backup")
+    return True
+
+
+def add_job(archive, parent, name, fd, before, info):
+    # Keep the directory pinned across a local retry. Even a streaming tar
+    # must be able to discard the entire job, including its directory header.
+    for attempt in range(2):
+        output = archive.fileobj
+        with (SnapshotFile(None, output.remaining) if isinstance(output, SnapshotFile)
+              else tempfile.TemporaryFile(dir="/tmp")) as scratch:
+            with FileTar.open(fileobj=scratch, mode="w") as staged:
+                staged.addfile(info)
+                try:
+                    children = sorted(os.listdir(fd))
+                    if "manifest.json" not in children:
+                        raise JobChanged("Nutrition job not yet published")
+                    for child in children:
+                        value = add_child(staged, fd, child, f"{info.name}/{child}")
+                        if child == "manifest.json":
+                            check_manifest_images(value, name, children)
+                except (JobChanged, FileNotFoundError) as error:
+                    if not job_present(parent, name, before):
+                        return
+                    if attempt or not isinstance(error, JobChanged):
+                        raise
+                    continue
+                # Save the end of the actual records before tar adds its trailer.
+                length = staged.offset
+            if not job_present(parent, name, before):
+                return
+            scratch.seek(0)
+            tarfile.copyfileobj(ProgressReader(scratch), output, length)
+            archive.offset += length
+            return
 
 
 def add_child(archive, parent, name, label):
@@ -344,29 +397,35 @@ def add_child(archive, parent, name, label):
     try:
         return add_tree(archive, parent, name, label, None)
     except FileNotFoundError as error:
-        if not (re.fullmatch(PHOTO_JOB, label) or MANIFEST.fullmatch(label)
-                or PHOTO.fullmatch(label) or UPLOAD.fullmatch(label)):
-            raise
-        raise BlockingIOError(errno.EAGAIN, "Application cleanup during capture") from error
+        if MANIFEST.fullmatch(label) or PHOTO.fullmatch(label):
+            raise JobChanged("Nutrition cleanup during capture") from error
+        if UPLOAD.fullmatch(label):
+            raise BlockingIOError(errno.EAGAIN, "Application cleanup during capture") from error
+        raise
 
 
 def add_tree(archive, parent, name, label, directory):
     # Anchor every lookup to an open directory. Never follow links from the
     # mutable checkout or a volume, including during concurrent replacement.
-    entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
     live = isinstance(archive, FileTar)
     streaming = live and not isinstance(archive.fileobj, SnapshotFile)
     manifest = live and MANIFEST.fullmatch(label) is not None
     photo_job = re.fullmatch(PHOTO_JOB, label)
-    if photo_job and not stat.S_ISDIR(entry.st_mode):
-        raise ValueError("Unsafe nutrition job")
-    if PHOTO.fullmatch(label) and (not stat.S_ISREG(entry.st_mode) or not entry.st_size):
-        raise ValueError("Invalid nutrition image")
-    if manifest and (not stat.S_ISREG(entry.st_mode) or entry.st_nlink > 1):
-        raise ValueError("Unsafe manifest")
-    if not (stat.S_ISDIR(entry.st_mode) or stat.S_ISREG(entry.st_mode)):
-        raise OSError("Unsafe source type")
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    try:
+        entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if photo_job and not stat.S_ISDIR(entry.st_mode):
+            raise ValueError("Unsafe nutrition job")
+        if PHOTO.fullmatch(label) and (not stat.S_ISREG(entry.st_mode) or not entry.st_size):
+            raise ValueError("Invalid nutrition image")
+        if manifest and (not stat.S_ISREG(entry.st_mode) or entry.st_nlink > 1):
+            raise ValueError("Unsafe manifest")
+        if not (stat.S_ISDIR(entry.st_mode) or stat.S_ISREG(entry.st_mode)):
+            raise OSError("Unsafe source type")
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    except FileNotFoundError:
+        if photo_job and not job_present(parent, name, None):
+            return
+        raise
     try:
         before = os.fstat(fd)
         if manifest:
@@ -380,21 +439,17 @@ def add_tree(archive, parent, name, label, directory):
         info.mode, info.mtime = stat.S_IMODE(before.st_mode), int(before.st_mtime)
         if stat.S_ISDIR(before.st_mode) and directory is not False:
             info.type = tarfile.DIRTYPE
+            if photo_job:
+                return add_job(archive, parent, name, fd, before, info)
             archive.addfile(info)
             # Avoid keeping a whole volume's names in RAM while streaming.
-            # A job directory needs its listing for manifest reference checks.
-            if streaming and not photo_job:
+            if streaming:
                 with os.scandir(fd) as entries:
                     for child in entries:
                         add_child(archive, fd, child.name, f"{label}/{child.name}")
             else:
-                children = sorted(os.listdir(fd))
-                if photo_job and "manifest.json" not in children:
-                    raise BlockingIOError(errno.EAGAIN, "Nutrition job not yet published")
-                for child in children:
-                    value = add_child(archive, fd, child, f"{label}/{child}")
-                    if live and photo_job and child == "manifest.json":
-                        check_manifest_images(value, name, children)
+                for child in sorted(os.listdir(fd)):
+                    add_child(archive, fd, child, f"{label}/{child}")
         elif stat.S_ISREG(before.st_mode) and directory is not True:
             if directory is False and not before.st_size:
                 raise ValueError("Empty configuration")
@@ -421,7 +476,10 @@ def add_tree(archive, parent, name, label, directory):
                 raise BlockingIOError(errno.EAGAIN, "Upload still being written")
             elif any(s.st_size != before.st_size or s.st_ctime_ns != before.st_ctime_ns
                      or s.st_mtime_ns != before.st_mtime_ns for s in (copied, after)):
-                if after.st_nlink == 0 and (PHOTO.fullmatch(label) or UPLOAD.fullmatch(label)):
+                if after.st_nlink == 0 and re.match(rf"{PHOTO_JOB}/", label):
+                    # A different inode at the same name is a replacement, not cleanup.
+                    os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if after.st_nlink == 0 and UPLOAD.fullmatch(label):
                     raise BlockingIOError(errno.EAGAIN, "Image removed during capture")
                 raise RuntimeError("Source changed during backup")
         else:
