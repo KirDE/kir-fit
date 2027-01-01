@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import stat
 import subprocess as sp
@@ -25,6 +26,12 @@ ENV_FILE = Path("/opt/kir-fit/repo/.env")
 VOLUMES = Path("/var/lib/docker/volumes")
 NAMES = ("repo_uploads", "repo_nutrition_private", "repo_analysis_logs")
 APPEND_LOG = "repo_analysis_logs/nutrition-analysis.jsonl"
+UUID4 = r"(?i:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"
+PHOTO_JOB = rf"repo_nutrition_private/{UUID4}"
+MANIFEST = re.compile(rf"{PHOTO_JOB}/manifest\.json")
+MANIFEST_TMP = re.compile(rf"{PHOTO_JOB}/manifest\.json\.{UUID4}\.tmp")
+PHOTO = re.compile(rf"{PHOTO_JOB}/{UUID4}\.(analysis|thumbnail)\.jpg")
+UPLOAD = re.compile(rf"repo_uploads/{UUID4}(?:\.[^./]*)?")
 STATE = Path("/var/lib/kir-fit-backup/last-success.json")
 STAMP = "%Y%m%dT%H%M%SZ"
 TASK = "kir-fit-daily-backup"
@@ -159,30 +166,108 @@ class SnapshotFile(io.BufferedRandom):
         self.remaining -= len(block)
         return super().write(block)
 
-    def verify_copy(self, fd, size):
+    def verify_copy(self, fd, size, *, manifest=False):
         # The last tar member ends at the next block boundary. Recheck the
         # captured prefix even on filesystems with coarse timestamp resolution.
         end = self.tell()
         self.seek(end - size - (-size % tarfile.BLOCKSIZE))
+        contents = bytearray() if manifest else None
         chunk = 1024 * 1024
         for offset in range(0, size, chunk):
             length = min(size - offset, chunk)
             block = os.pread(fd, length, offset)
             if len(block) != length or block != self.read(length):
                 raise RuntimeError("File contents changed during backup")
+            if manifest:
+                contents.extend(block)
         self.seek(end)
+        if manifest:
+            return json.loads(contents)
+
+
+def check_manifest_inode(parent, fd, before, copied):
+    # writeJsonAtomic can unlink the open inode by renaming a new regular
+    # file over it. Only the link count and ctime may change on that inode.
+    final = os.fstat(fd)
+    for _ in range(3):
+        current = os.stat("manifest.json", dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode) or current.st_nlink > 1:
+            raise ValueError("Unsafe manifest replacement")
+        # A concurrent rename can unlink even the inode just found by stat.
+        if current.st_nlink == 1:
+            break
+    else:
+        raise BlockingIOError(errno.EAGAIN, "Manifest rotating during lookup")
+    replaced = not os.path.samestat(before, current)
+    if replaced:
+        final = os.fstat(fd)  # The rename can occur between fstat and stat.
+    for sample in (copied, final):
+        if (sample.st_size != before.st_size or sample.st_mode != before.st_mode
+                or sample.st_uid != before.st_uid or sample.st_gid != before.st_gid
+                or sample.st_mtime_ns != before.st_mtime_ns):
+            raise RuntimeError("Manifest changed in place")
+        if sample.st_ctime_ns != before.st_ctime_ns and not (replaced and sample.st_nlink == 0):
+            raise RuntimeError("Unexpected manifest change")
+    if final.st_nlink != (0 if replaced else 1):
+        raise RuntimeError("Unexpected manifest link count")
+
+
+def check_manifest_images(manifest, job, children):
+    if not isinstance(manifest, dict) or manifest.get("analysisId", job) != job:
+        raise ValueError("Invalid nutrition manifest")
+    for kind in ("analysis", "thumbnail"):
+        image = manifest.get(kind + "File")
+        if image is None:
+            continue
+        if not isinstance(image, str) or not re.fullmatch(rf"{UUID4}\.{kind}\.jpg", image):
+            raise ValueError("Invalid nutrition image name")
+        # Check the captured listing. Cleanup can already have removed a
+        # successfully captured derivative from the live directory.
+        if image not in children:
+            raise BlockingIOError(errno.EAGAIN, "Missing nutrition image")
+
+
+def add_child(archive, parent, name, label):
+    if MANIFEST_TMP.fullmatch(label):
+        try:
+            temporary = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return  # Already renamed by writeJsonAtomic.
+        if not stat.S_ISREG(temporary.st_mode) or temporary.st_nlink > 1:
+            raise ValueError("Unsafe temporary manifest")
+        return
+    try:
+        return add_tree(archive, parent, name, label, None)
+    except FileNotFoundError as error:
+        if not (re.fullmatch(PHOTO_JOB, label) or MANIFEST.fullmatch(label)
+                or PHOTO.fullmatch(label) or UPLOAD.fullmatch(label)):
+            raise
+        raise BlockingIOError(errno.EAGAIN, "Application cleanup during capture") from error
 
 
 def add_tree(archive, parent, name, label, directory):
     # Anchor every lookup to an open directory. Never follow links from the
     # mutable checkout or a volume, including during concurrent replacement.
     entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    staged = isinstance(archive.fileobj, SnapshotFile)
+    manifest = staged and MANIFEST.fullmatch(label) is not None
+    photo_job = re.fullmatch(PHOTO_JOB, label)
+    if photo_job and not stat.S_ISDIR(entry.st_mode):
+        raise ValueError("Unsafe nutrition job")
+    if PHOTO.fullmatch(label) and (not stat.S_ISREG(entry.st_mode) or not entry.st_size):
+        raise ValueError("Invalid nutrition image")
+    if manifest and (not stat.S_ISREG(entry.st_mode) or entry.st_nlink > 1):
+        raise ValueError("Unsafe manifest")
     if not (stat.S_ISDIR(entry.st_mode) or stat.S_ISREG(entry.st_mode)):
         raise OSError("Unsafe source type")
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     try:
         before = os.fstat(fd)
-        if not os.path.samestat(entry, before):
+        if manifest:
+            # Rotation between lstat and open pins the newer version instead.
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink not in (0, 1):
+                raise ValueError("Unsafe open manifest")
+        elif not os.path.samestat(entry, before):
             raise RuntimeError("Source replaced during backup")
         info = tarfile.TarInfo(label)
         info.uid, info.gid = before.st_uid, before.st_gid
@@ -192,8 +277,13 @@ def add_tree(archive, parent, name, label, directory):
             archive.addfile(info)
             # New entries after this listing belong to a later run. A listed
             # entry that cannot be opened is still an error.
-            for child in sorted(os.listdir(fd)):
-                add_tree(archive, fd, child, f"{label}/{child}", None)
+            children = sorted(os.listdir(fd))
+            if photo_job and "manifest.json" not in children:
+                raise BlockingIOError(errno.EAGAIN, "Nutrition job not yet published")
+            for child in children:
+                value = add_child(archive, fd, child, f"{label}/{child}")
+                if staged and photo_job and child == "manifest.json":
+                    check_manifest_images(value, name, children)
         elif stat.S_ISREG(before.st_mode) and directory is not True:
             if directory is False and not before.st_size:
                 raise ValueError("Empty configuration")
@@ -202,17 +292,23 @@ def add_tree(archive, parent, name, label, directory):
                 # addfile copies exactly info.size bytes and fails on short reads.
                 archive.addfile(info, data)
             copied = os.fstat(fd)
-            staged = isinstance(archive.fileobj, SnapshotFile)
             if staged:
-                archive.fileobj.verify_copy(fd, info.size)
+                contents = archive.fileobj.verify_copy(fd, info.size, manifest=manifest)
+            if manifest:
+                check_manifest_inode(parent, fd, before, copied)
+                return contents
             after = os.fstat(fd)
             if staged and label == APPEND_LOG and after.st_size > before.st_size:
                 if (not before.st_size <= copied.st_size <= after.st_size
                         or after.st_mode != before.st_mode or after.st_uid != before.st_uid
                         or after.st_gid != before.st_gid):
                     raise RuntimeError("Log changed during backup")
+            elif staged and UPLOAD.fullmatch(label) and after.st_size > before.st_size:
+                raise BlockingIOError(errno.EAGAIN, "Upload still being written")
             elif any(s.st_size != before.st_size or s.st_ctime_ns != before.st_ctime_ns
                      or s.st_mtime_ns != before.st_mtime_ns for s in (copied, after)):
+                if after.st_nlink == 0 and (PHOTO.fullmatch(label) or UPLOAD.fullmatch(label)):
+                    raise BlockingIOError(errno.EAGAIN, "Image removed during capture")
                 raise RuntimeError("Source changed during backup")
         else:
             raise ValueError("Unexpected source type")
@@ -380,7 +476,7 @@ class PinnedFTP(ftplib.FTP_TLS):
         return conn, size
 
 
-def transfer(config, pair, taken):
+def transfer(config, pair, taken, on_verified=None):
     base = config["tasks"]
     if not re.fullmatch(r"/Storage/Backups/OpenClaw/telegram/-?[0-9]+/[0-9]+/tasks", base):
         raise ValueError("Invalid NAS task root")
@@ -405,6 +501,8 @@ def transfer(config, pair, taken):
             verify_upload(ftp, path)
         for path in pair:
             ftp.rename(path.name + ".part", path.name)
+        if on_verified is not None:
+            on_verified()
         ftp.cwd(folder)
         rotate(ftp, taken - timedelta(days=30))
 
@@ -421,7 +519,7 @@ def publish(status):
             path.unlink(missing_ok=True)
 
 
-def run():
+def run(on_verified=None):
     os.umask(0o077)
     creds = Path(os.environ["CREDENTIALS_DIRECTORY"])
     config = json.loads((creds / "nas.json").read_bytes())
@@ -430,15 +528,42 @@ def run():
     taken = datetime.now(timezone.utc).replace(microsecond=0)
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         pair = archives(Path(tmp), creds / "public-key.asc", taken.strftime(STAMP))
-        transfer(config, pair, taken)
+        transfer(config, pair, taken, on_verified)
         status = {"takenAt": taken.isoformat(), "archives": [
             {"name": p.name, "bytes": p.stat().st_size, "sha256": digest(p)} for p in pair]}
     publish(status)
 
 
-if __name__ == "__main__":
+def transient(error):
+    if isinstance(error, socket.gaierror):
+        return error.errno == socket.EAI_AGAIN
+    return (isinstance(error, (ftplib.error_temp, ConnectionError, TimeoutError, EOFError))
+            or isinstance(error, OSError) and error.errno in (
+                errno.EAGAIN, errno.ESTALE, errno.EINTR, errno.ENETDOWN,
+                errno.ENETUNREACH, errno.EHOSTUNREACH))
+
+
+def main():
+    verified = False
+
+    def mark_verified():
+        nonlocal verified
+        verified = True
+        marker.touch(mode=0o600, exist_ok=False)
+
     try:
-        run()
-    except Exception:
+        # systemd preserves this private directory across automatic restarts
+        # only. A timeout after both renames must not replay a verified pair.
+        marker = Path(os.environ["RUNTIME_DIRECTORY"]) / "pair-verified"
+        if marker.exists():
+            return 1
+        run(mark_verified)
+        return 0
+    except Exception as error:
         # Remote replies, filenames and subprocess diagnostics can contain private data.
-        sys.exit("Kir Fit backup failed. Last successful status unchanged.")
+        print("Kir Fit backup failed. Check the last successful status.", file=sys.stderr)
+        return os.EX_TEMPFAIL if not verified and transient(error) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

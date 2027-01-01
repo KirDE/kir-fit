@@ -90,9 +90,20 @@ Before encryption the job compares both inventories, including table data. It ig
 
 The job builds a private tar in tmpfs. It lists each directory once and opens entries relative to their directory descriptors without following links. New names after that listing wait for the next run. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
 
-Only `repo_analysis_logs/nutrition-analysis.jsonl` may grow during capture. The job keeps the original prefix and leaves later appends for the next run. A changed prefix, truncation, missing listed entry, link, special file, replacement or change to another file during its read fails the run. This includes changes to `.env`. These per-file capture times can differ from one another and from the database snapshot.
+The capture rules follow the application's write patterns. Each file has its own capture time, which can differ from the database snapshot.
 
-For a transient busy or stale handle error (`EAGAIN` or `ESTALE`), the job discards the partial tar and retries file staging once. Other capture errors stop the job before upload. Once staging succeeds, the job closes the writer, opens the tar read-only and unlinks it. GPG reads only this private snapshot. Closing the reader releases the plaintext, including on encryption failure.
+- Multer writes exercise images directly under UUID names in `repo_uploads`. If a listed upload grows or disappears during capture, staging starts over with a fresh listing. A growing upload is never accepted as a partial image.
+- Each `repo_nutrition_private/<UUIDv4>/` job publishes `manifest.json` by renaming a regular `manifest.json.<UUIDv4>.tmp` file. Only that temporary name in that location is skipped. Links and special files are rejected. The open descriptor pins one published version. Its bytes, size, mode, owner, group and modification time must remain stable. A change to inode status time is allowed only when the old inode has lost its link and the published name points to a different regular file. The job checks the captured JSON and the presence of referenced analysis and thumbnail JPEGs.
+- Photo creation writes JPEGs before the first manifest. Cleanup can remove a derivative before updating the manifest, or remove a whole job. A race with publication or removal triggers a fresh capture. A missing required manifest or referenced image still blocks upload if the inconsistency persists.
+- Only `repo_analysis_logs/nutrition-analysis.jsonl` can grow while its original byte prefix is retained. The next run captures later appends. A changed prefix, truncation, in-place manifest rewrite or change to `.env` fails capture. Configuration replacement is always rejected.
+
+On a transient capture error (`EAGAIN` or `ESTALE`), the job discards the partial tar and retries staging once. Once staging succeeds, the job closes the writer, opens the tar read-only and unlinks it. GPG reads only this private snapshot. Closing the reader releases the plaintext, including on encryption failure.
+
+### Service retries
+
+Systemd waits five minutes before retrying an abnormal termination, timeout or temporary failure (exit 75). The unit permits three starts in four hours, including the original start and any manual starts. Temporary failures include exhausted staging retries, network interruptions, temporary DNS errors and transient FTP replies. Invalid credentials or certificates, unsafe sources and verification failures do not request a retry. Each retry starts with fresh private storage and a new timestamp.
+
+After both read-backs and final renames, the service creates a private `pair-verified` marker in its systemd runtime directory. The marker survives automatic restarts and prevents a second upload if rotation, cleanup or status publication is interrupted. Such failures still require inspection. Check the NAS pair and the last successful status before starting the job manually. Systemd removes the runtime directory when the service stops outside a restart.
 
 ### Transfer and recovery
 

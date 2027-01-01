@@ -2,6 +2,8 @@
 Description=Encrypted Kir Fit backup to NAS
 Wants=network-online.target
 After=network-online.target postgresql@15-main.service docker.service
+StartLimitIntervalSec=4h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
@@ -12,6 +14,12 @@ LoadCredential=public-key.asc:/etc/kir-fit-backup/public-key.asc
 ExecStart=/usr/bin/python3 -I -B /usr/local/lib/kir-fit-backup/backup.py
 StateDirectory=kir-fit-backup
 StateDirectoryMode=0700
+RuntimeDirectory=kir-fit-backup
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+Restart=on-abnormal
+RestartForceExitStatus=75
+RestartSec=5min
 TemporaryFileSystem=/tmp:rw,nosuid,nodev,noexec,mode=0700,size=50%
 Environment=TMPDIR=/tmp
 ProtectSystem=strict
