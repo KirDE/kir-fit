@@ -6,14 +6,14 @@ The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A miss
 
 - Use Linux with systemd credentials and mount namespaces, Python 3.11+, GnuPG with `--recipient-file`, coreutils and PostgreSQL 15 tools under `/usr/lib/postgresql/15/bin`. The pinned FTPS mode and the offline certificate tests require `cryptography` for the system Python (Debian package `python3-cryptography`).
 - Confirm the local peer rule for OS user `postgres` and database role `postgres`. The job uses the Unix socket in `/var/run/postgresql`, port 5433 and database `fit_prod`. It checks the server major version, cluster name `15/main`, port, database, user, local connection and primary status. It ignores application connection settings. Both `public` and `prisma` must contain tables and have no invalid indexes.
-- Check that `/opt/kir-fit/repo/.env` is a nonempty regular file. It is archived as data and never sourced. Confirm the three mountpoints with the command below. Each must be `/var/lib/docker/volumes/<name>/_data`. The job reads these paths directly. Missing paths, links, special files and changes detected during a read fail the run.
+- Check that `/opt/kir-fit/repo/.env` is a nonempty regular file. It is archived as data and never sourced. Confirm the three mountpoints with the command below. Each must be `/var/lib/docker/volumes/<name>/_data`. The job reads these paths directly without pausing the application.
 
 ```sh
 docker volume inspect --format '{{.Name}} {{.Mountpoint}}' \
   repo_uploads repo_nutrition_private repo_analysis_logs
 ```
 
-- Allow space in the private tmpfs for the larger of the dump plus its ciphertext and both ciphertexts together, with overhead. The mount limit is half of RAM. Use a host with swap disabled or encrypted. The service discards its mount on exit, including forced termination. Insufficient space fails the run.
+- The private tmpfs limit is half of RAM. Allow room for the database dump and its ciphertext during database encryption. Once the plaintext dump is removed, the uncompressed files tar may use at most half the remaining free space, including tar headers and padding. The other half must fit its ciphertext and GPG overhead. Insufficient space fails the run. Use a host with swap disabled or encrypted. The service discards its mount on exit, including forced termination.
 - Provision the dedicated NAS folder `/Storage/Backups/OpenClaw/telegram/<chat-id>/<topic-id>/tasks/kir-fit-daily-backup` using the recorded Fit topic identifiers. Use a dedicated account scoped to this folder. Require explicit FTPS with one of the trust modes below, passive data connections, AUTH TLS, PROT P, MKD, STOR, RETR, rename, MLSD and DELE. The absolute folder must be visible under that exact path. The job creates one UTC timestamp directory per run.
 
 ## Verify locally before installation
@@ -85,6 +85,16 @@ Check the next natural run in the same way. To suspend future runs, use `systemc
 PostgreSQL 15 can emit `CREATE SCHEMA public` when `public` is selected explicitly. The job inspects the schema SQL produced by `pg_restore` for the strictly scoped custom dump. If that statement is present, it records the archive inventory and reuses the same tmpfs file for a second custom dump from the same exported snapshot. It excludes every other user schema by literal name from that snapshot and lets PostgreSQL handle the built-in `public` schema. Allow time for two database reads.
 
 Before encryption the job compares both inventories, including table data. It ignores per-dump entry numbering and the built-in `public` schema's own definition, comment and ACL. Unexpected objects, missing entries or a remaining `CREATE SCHEMA public` fail the run. Only the final archive is hashed for `controls.json`. Restore into a fresh database with its existing `public` schema intact.
+
+### Live file capture
+
+The job builds a private tar in tmpfs. It lists each directory once and opens entries relative to their directory descriptors without following links. New names after that listing wait for the next run. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
+
+Only `repo_analysis_logs/nutrition-analysis.jsonl` may grow during capture. The job keeps the original prefix and leaves later appends for the next run. A changed prefix, truncation, missing listed entry, link, special file, replacement or change to another file during its read fails the run. This includes changes to `.env`. These per-file capture times can differ from one another and from the database snapshot.
+
+For a transient busy or stale handle error (`EAGAIN` or `ESTALE`), the job discards the partial tar and retries file staging once. Other capture errors stop the job before upload. Once staging succeeds, the job closes the writer, opens the tar read-only and unlinks it. GPG reads only this private snapshot. Closing the reader releases the plaintext, including on encryption failure.
+
+### Transfer and recovery
 
 The job uploads each encrypted file with a temporary `.part` suffix and compares every downloaded byte including the end of the stream. It renames both only after both comparisons pass. Only then can it delete files strictly older than 30 days by UTC timestamp. Only regular files with either exact name below inside their matching timestamp directory qualify. Other files, incomplete uploads and directories stay untouched. Ignore incomplete pairs. Investigate leftover partial uploads separately.
 

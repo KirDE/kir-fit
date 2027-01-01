@@ -1,10 +1,13 @@
 """One Kir Fit backup. Run only through kir-fit-backup.service."""
 
+import errno
 import ftplib
 import hashlib
+import io
 import json
 import os
 import re
+import shutil
 import ssl
 import stat
 import subprocess as sp
@@ -12,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -20,6 +24,7 @@ CONNECTION = ["-w", "-h", "/var/run/postgresql", "-p", "5433", "-U", "postgres",
 ENV_FILE = Path("/opt/kir-fit/repo/.env")
 VOLUMES = Path("/var/lib/docker/volumes")
 NAMES = ("repo_uploads", "repo_nutrition_private", "repo_analysis_logs")
+APPEND_LOG = "repo_analysis_logs/nutrition-analysis.jsonl"
 STATE = Path("/var/lib/kir-fit-backup/last-success.json")
 STAMP = "%Y%m%dT%H%M%SZ"
 TASK = "kir-fit-daily-backup"
@@ -143,30 +148,76 @@ def database(work):
     return dump, controls
 
 
+class SnapshotFile(io.BufferedRandom):
+    def __init__(self, path, limit):
+        super().__init__(io.FileIO(path, "x+"))
+        self.remaining = limit
+
+    def write(self, block):
+        if len(block) > self.remaining:
+            raise OSError(errno.ENOSPC, "File snapshot exceeds tmpfs budget")
+        self.remaining -= len(block)
+        return super().write(block)
+
+    def verify_copy(self, fd, size):
+        # The last tar member ends at the next block boundary. Recheck the
+        # captured prefix even on filesystems with coarse timestamp resolution.
+        end = self.tell()
+        self.seek(end - size - (-size % tarfile.BLOCKSIZE))
+        chunk = 1024 * 1024
+        for offset in range(0, size, chunk):
+            length = min(size - offset, chunk)
+            block = os.pread(fd, length, offset)
+            if len(block) != length or block != self.read(length):
+                raise RuntimeError("File contents changed during backup")
+        self.seek(end)
+
+
 def add_tree(archive, parent, name, label, directory):
     # Anchor every lookup to an open directory. Never follow links from the
     # mutable checkout or a volume, including during concurrent replacement.
+    entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    if not (stat.S_ISDIR(entry.st_mode) or stat.S_ISREG(entry.st_mode)):
+        raise OSError("Unsafe source type")
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     try:
         before = os.fstat(fd)
+        if not os.path.samestat(entry, before):
+            raise RuntimeError("Source replaced during backup")
         info = tarfile.TarInfo(label)
         info.uid, info.gid = before.st_uid, before.st_gid
         info.mode, info.mtime = stat.S_IMODE(before.st_mode), int(before.st_mtime)
         if stat.S_ISDIR(before.st_mode) and directory is not False:
             info.type = tarfile.DIRTYPE
             archive.addfile(info)
+            # New entries after this listing belong to a later run. A listed
+            # entry that cannot be opened is still an error.
             for child in sorted(os.listdir(fd)):
                 add_tree(archive, fd, child, f"{label}/{child}", None)
         elif stat.S_ISREG(before.st_mode) and directory is not True:
             if directory is False and not before.st_size:
                 raise ValueError("Empty configuration")
             info.size = before.st_size
-            with os.fdopen(fd, "rb", closefd=False) as data:
+            with os.fdopen(fd, "rb", buffering=0, closefd=False) as data:
+                # addfile copies exactly info.size bytes and fails on short reads.
                 archive.addfile(info, data)
+            copied = os.fstat(fd)
+            staged = isinstance(archive.fileobj, SnapshotFile)
+            if staged:
+                archive.fileobj.verify_copy(fd, info.size)
+            after = os.fstat(fd)
+            if staged and label == APPEND_LOG and after.st_size > before.st_size:
+                if (not before.st_size <= copied.st_size <= after.st_size
+                        or after.st_mode != before.st_mode or after.st_uid != before.st_uid
+                        or after.st_gid != before.st_gid):
+                    raise RuntimeError("Log changed during backup")
+            elif any(s.st_size != before.st_size or s.st_ctime_ns != before.st_ctime_ns
+                     or s.st_mtime_ns != before.st_mtime_ns for s in (copied, after)):
+                raise RuntimeError("Source changed during backup")
         else:
             raise ValueError("Unexpected source type")
-        if os.fstat(fd).st_ctime_ns != before.st_ctime_ns:
-            raise RuntimeError("Source changed during backup")
+        if not os.path.samestat(before, os.stat(name, dir_fd=parent, follow_symlinks=False)):
+            raise RuntimeError("Source replaced during backup")
     finally:
         os.close(fd)
 
@@ -184,14 +235,46 @@ def add_source(archive, path, label, directory):
         os.close(parent)
 
 
-def encrypt(work, key, name, sources):
+def stage_files(work, path):
+    # Reserve half the remaining private tmpfs for ciphertext and GPG overhead.
+    space = os.statvfs(work)
+    limit = space.f_bavail * space.f_frsize // 2
+    with SnapshotFile(path, limit) as output:
+        with tarfile.open(fileobj=output, mode="w") as archive:
+            add_source(archive, ENV_FILE, ".env", False)
+            for name in NAMES:
+                add_source(archive, VOLUMES / name / "_data", name, True)
+
+
+@contextmanager
+def file_snapshot(work):
+    for attempt in range(2):
+        with tempfile.TemporaryDirectory(dir=work) as tmp:
+            path = Path(tmp) / "files.tar"
+            try:
+                stage_files(work, path)
+            except OSError as error:
+                if attempt or error.errno not in (errno.EAGAIN, errno.ESTALE):
+                    raise
+                continue
+            # No writable handles or directory entry remain during encryption.
+            with path.open("rb") as snapshot:
+                path.unlink()
+                yield snapshot
+                return
+
+
+def encrypt(work, key, name, sources=None, *, snapshot=None):
     path = work / name
     with sp.Popen(["/usr/bin/gpg", "--no-options", "--batch", "--no-autostart",
                    "--homedir", work, "--recipient-file", key, "--output", path, "--encrypt"],
                   stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL) as gpg:
-        with tarfile.open(fileobj=gpg.stdin, mode="w|") as archive:
-            for source, label, directory in sources:
-                add_source(archive, source, label, directory)
+        if snapshot is not None:
+            shutil.copyfileobj(snapshot, gpg.stdin)
+        else:
+            with tarfile.open(fileobj=gpg.stdin, mode="w|") as archive:
+                for source, label, directory in sources:
+                    add_source(archive, source, label, directory)
         gpg.stdin.close()
         if gpg.wait() or not path.stat().st_size:
             raise RuntimeError("Encryption failed")
@@ -209,9 +292,8 @@ def archives(work, key, stamp):
                  [(dump, dump.name, False), (controls, controls.name, False)])
     dump.unlink()
     controls.unlink()
-    sources = [(ENV_FILE, ".env", False)]
-    sources.extend((VOLUMES / name / "_data", name, True) for name in NAMES)
-    files = encrypt(work, key, files_name, sources)
+    with file_snapshot(work) as snapshot:
+        files = encrypt(work, key, files_name, snapshot=snapshot)
     return db, files
 
 
