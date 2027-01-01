@@ -35,6 +35,7 @@ MANIFEST_TMP = re.compile(rf"{PHOTO_JOB}/manifest\.json\.{UUID4}\.tmp")
 MANIFEST_PARSE_BYTES = 8 * 1024 * 1024
 PHOTO = re.compile(rf"{PHOTO_JOB}/{UUID4}\.(analysis|thumbnail)\.jpg")
 UPLOAD = re.compile(rf"repo_uploads/{UUID4}(?:\.[^./]*)?")
+EXERCISE_STAGING = "repo_uploads/.kir-fit-exercise-staging-v1"
 STATE = Path("/var/lib/kir-fit-backup/last-success.json")
 STAMP = "%Y%m%dT%H%M%SZ"
 TASK = "kir-fit-daily-backup"
@@ -267,6 +268,13 @@ def check_manifest_images(manifest, job, children):
 
 
 def add_child(archive, parent, name, label):
+    if label == EXERCISE_STAGING:
+        # Multer's unpublished files live only here. Never walk this directory
+        # or silently hide a link or an existing file occupying the same name.
+        entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISDIR(entry.st_mode):
+            raise ValueError("Unsafe exercise upload staging directory")
+        return
     if MANIFEST_TMP.fullmatch(label):
         try:
             temporary = os.stat(name, dir_fd=parent, follow_symlinks=False)
