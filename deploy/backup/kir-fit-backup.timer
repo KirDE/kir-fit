@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Kir Fit backup
+
+[Timer]
+OnCalendar=*-*-* 03:07:00 UTC
+RandomizedDelaySec=5min
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

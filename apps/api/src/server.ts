@@ -1744,39 +1744,62 @@ app.use(
 
 const uploads = path.resolve(process.env.UPLOAD_DIR || "/app/uploads");
 fs.mkdirSync(uploads, { recursive: true });
-const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploads,
-    filename: (_r, f, cb) =>
-      cb(
-        null,
-        crypto.randomUUID() + path.extname(f.originalname).toLowerCase(),
-      ),
-  }),
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_r, f, cb) =>
-    cb(null, ["image/jpeg", "image/png", "image/webp"].includes(f.mimetype)),
-});
+const stagingName = ".kir-fit-exercise-staging-v1";
+const staging = path.join(uploads, stagingName);
+fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
+function checkStaging() {
+  const dir = fs.lstatSync(staging);
+  if (!dir.isDirectory() || (dir.mode & 0o077) !== 0 ||
+      dir.uid !== process.geteuid?.() || dir.dev !== fs.statSync(uploads).dev)
+    throw new Error("Unsafe exercise upload staging directory");
+}
+checkStaging();
+
 app.post(
   "/api/exercises/:id/images",
   auth,
-  upload.single("image"),
   asyncRoute(async (req, res) => {
-    if (!req.file)
-      return res.status(400).json({ error: "Valid image required" });
-    const ex = await db.orm.public.Exercise.where({
-      id: req.params.id,
-    }).firstOrThrow();
-    const count = await db.orm.public.ExerciseImage.where({ exerciseId: ex.id })
-      .aggregate((a) => ({ total: a.count() }))
-      .then((r) => r.total);
-    const row = await db.orm.public.ExerciseImage.create({
-      exerciseId: ex.id,
-      path: "/uploads/" + req.file.filename,
-      caption: String(req.body.caption || ""),
-      sortOrder: count,
-    });
-    res.status(201).json(row);
+    checkStaging();
+    const pending = await fs.promises.mkdtemp(path.join(staging, "upload-"));
+    try {
+      if (req.aborted || req.destroyed) throw new Error("Upload interrupted");
+      const receive = multer({
+        dest: pending,
+        limits: { fileSize: 5 * 1024 * 1024 },
+        fileFilter: (_r, f, cb) =>
+          cb(null, ["image/jpeg", "image/png", "image/webp"].includes(f.mimetype)),
+      }).single("image");
+      await new Promise<void>((resolve, reject) => {
+        receive(req, res, (error) => error ? reject(error) : resolve());
+      });
+      if (!req.file)
+        return res.status(400).json({ error: "Valid image required" });
+      const ex = await db.orm.public.Exercise.where({
+        id: req.params.id,
+      }).firstOrThrow();
+      const count = await db.orm.public.ExerciseImage.where({ exerciseId: ex.id })
+        .aggregate((a) => ({ total: a.count() }))
+        .then((r) => r.total);
+      const caption = String(req.body.caption || "");
+      const filename = crypto.randomUUID() + path.extname(req.file.originalname).toLowerCase();
+      const target = path.join(uploads, filename);
+      const staged = await fs.promises.lstat(req.file.path);
+      if (!staged.isFile() || staged.size !== req.file.size || req.aborted)
+        throw new Error("Invalid staged exercise image");
+      if (fs.lstatSync(target, { throwIfNoEntry: false }))
+        throw new Error("Exercise image already exists");
+      await fs.promises.rename(req.file.path, target);
+      // A rejected create can still have committed. Never unlink the public path.
+      const row = await db.orm.public.ExerciseImage.create({
+        exerciseId: ex.id,
+        path: "/uploads/" + filename,
+        caption,
+        sortOrder: count,
+      });
+      res.status(201).json(row);
+    } finally {
+      await fs.promises.rm(pending, { recursive: true, force: true });
+    }
   }),
 );
 app.patch(
@@ -1809,6 +1832,7 @@ app.patch(
   }),
 );
 
+app.use(`/uploads/${stagingName}`, (_req, res) => res.sendStatus(404));
 app.use(
   "/uploads",
   express.static(uploads, { maxAge: "1d", dotfiles: "deny" }),
