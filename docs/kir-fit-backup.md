@@ -4,7 +4,7 @@ The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A miss
 
 ## Check the host and destination
 
-- Use Linux with systemd credentials and mount namespaces, Python 3.11+, GnuPG with `--recipient-file`, coreutils and PostgreSQL 15 tools under `/usr/lib/postgresql/15/bin`. The pinned FTPS mode and the offline certificate tests require `cryptography` for the system Python (Debian package `python3-cryptography`).
+- Use Linux with systemd credentials and mount namespaces, Python 3.11+, GnuPG with `--recipient-file`, coreutils and PostgreSQL 15 tools under `/usr/lib/postgresql/15/bin`. The service and offline verifier require `cryptography` with Ed25519 support for the system Python (Debian package `python3-cryptography`).
 - Confirm the local peer rule for OS user `postgres` and database role `postgres`. The job uses the Unix socket in `/var/run/postgresql`, port 5433 and database `fit_prod`. It checks the server major version, cluster name `15/main`, port, database, user, local connection and primary status. It ignores application connection settings. Both `public` and `prisma` must contain tables and have no invalid indexes.
 - Check that `/opt/kir-fit/repo/.env` is a nonempty regular file. It is archived as data and never sourced. Confirm the three mountpoints with the command below. Each must be `/var/lib/docker/volumes/<name>/_data`. The job reads these paths directly without pausing the application.
 
@@ -54,6 +54,20 @@ For pinned mode, put the entire verified leaf certificate in `pinned_leaf_pem` a
 
 The pinned TLS context starts empty and trusts only that leaf with partial-chain validation. It requires a valid certificate and skips hostname matching. The job also compares the exact DER bytes after AUTH TLS before sending login credentials and on every protected data connection before using it. Failure aborts the run without falling back to system trust. Renewal requires independent verification and replacement of the pin even when the server keeps its key. Update the protected credential and confirm a successful manual run after rotation. Never print the JSON credential for troubleshooting.
 
+### Bootstrap the signing identity
+
+The first service run creates a dedicated Ed25519 host identity in `/var/lib/kir-fit-backup/`. The existing unit supplies this root-owned mode 0700 directory. Keep it on persistent storage that supports hard links and directory fsync. The signing key is independent of the GPG recovery key and the FTPS certificate. No additional systemd credential is needed.
+
+| Private state path relative to this directory | Purpose |
+| --- | --- |
+| `receipt-key.pem` | Host signing private key. Keep it root-only on the host. Never display it, send it to the NAS or copy it to the recovery system. |
+| `receipt-key.pub` | Public verification key in PEM format. Export this file through an authenticated channel to the recovery operator. |
+| `receipts/signer.sha256` | Local check on the enrolled public key, retained across rotations. |
+| `receipts/kir-fit-receipt-<UTC>.json` | Per-run signed receipt stored independently of the NAS and the status file. |
+| `last-success.json` | Latest operational status with the existing `takenAt` and `archives` fields. |
+
+The service creates the signing files and receipts atomically with mode 0600. It checks the key pair and local pin on subsequent runs. Missing, unsafe or inconsistent signing state blocks the backup. Investigate interrupted initialization or key loss with the timer disabled. Never delete remaining state to force a new identity. A complete loss of all signing state is indistinguishable locally from first installation. After host loss, deliberately enroll a replacement host as a new signer and retain the old public key and its applicable timestamps for earlier pairs.
+
 ### Start the job
 
 Systemd loads these files into its credential directory for each run. The job appends the fixed task folder. Install only the verified copies and check the first run before enabling the timer.
@@ -85,7 +99,18 @@ test "$(date -d "$taken" +%s)" -ge "$started"
 cat "$receipt"
 ```
 
-With `Type=exec`, use `--wait` to wait for completion. Enable the timer only after all checks pass. Require `Result=success`, `ExecMainStatus=0` and a newly written receipt whose `takenAt` is at or after the manual start. A failed run can leave an older success receipt in place. Confirm both archives are nonempty and their sizes match the receipt in the corresponding NAS timestamp directory before continuing.
+With `Type=exec`, use `--wait` to wait for completion. Require `Result=success`, `ExecMainStatus=0` and fresh status with `takenAt` at or after the manual start. A failed run can leave older status in place. Check the signed receipt and obtain the public key fingerprint on the trusted host.
+
+```sh
+state=/var/lib/kir-fit-backup
+stamp=$(date -u -d "$taken" +%Y%m%dT%H%M%SZ)
+test -s "$state/receipts/kir-fit-receipt-$stamp.json"
+sha256sum "$state/receipt-key.pub"
+```
+
+Before enabling the timer, independently authenticate the initial fingerprint with the recovery operator and compare it with the SHA-256 of their exported public PEM. Keep the pinned PEM, its fingerprint and an authenticated record of each successful UTC stamp outside both the host and NAS. Record the signer for each stamp. Retain these records for as long as any corresponding backup may be needed. On upgrades compare the export with the existing independent pin. Stop on any unexpected change. A NAS-provided key or a fingerprint stored beside the backup cannot establish trust.
+
+Check that both NAS archives are nonempty, match the status sizes and have a signed sidecar identical to the host receipt. Run the offline check below on the initial pair before enabling the timer.
 
 ```sh
 systemctl enable --now kir-fit-backup.timer
@@ -135,15 +160,38 @@ Time spent waiting for external tools or a database query without observable pro
 
 Systemd waits five minutes before retrying an abnormal termination, timeout or temporary failure (exit 75). The unit permits three starts in four hours, including the original start and any manual starts. Temporary failures include exhausted staging retries, network interruptions, temporary DNS errors and transient FTP replies. Invalid credentials or certificates, unsafe sources and verification failures do not request a retry. Each retry starts with fresh private storage and a new timestamp.
 
-After both read-backs and final renames, the service creates a private `pair-verified` marker in its systemd runtime directory. The marker survives automatic restarts and prevents a second upload if rotation, cleanup or status publication is interrupted. Such failures still require inspection. Check the NAS pair and the last successful status before starting the job manually. Systemd removes the runtime directory when the service stops outside a restart.
+After all three read-backs and final renames, the service creates a private `pair-verified` marker in its systemd runtime directory. The marker survives automatic restarts and prevents a second upload if rotation, cleanup or status publication is interrupted. Such failures still require inspection. Check the NAS pair, signed receipt and last successful status before starting the job manually. Systemd removes the runtime directory when the service stops outside a restart.
 
 ### Transfer and recovery
 
-The job uploads each encrypted file with a temporary `.part` suffix. For local archives it compares every downloaded byte including the end of the stream. For a streamed archive it measures ciphertext length and SHA-256 on send, then independently computes both during a full download. Both values must match. The job renames the pair only after both archives pass verification. Only then can it delete files strictly older than 30 days by UTC timestamp. Only regular files with either exact name below inside their matching timestamp directory qualify. Other files, incomplete uploads and directories stay untouched. Ignore incomplete pairs. Investigate leftover partial uploads separately.
+The job uploads each encrypted file with a temporary `.part` suffix. For local archives it compares every downloaded byte including the end of the stream. For a streamed archive it measures ciphertext length and SHA-256 on send, then independently computes both during a full download. Both values must match.
+
+After both checks, the host signs one canonical JSON manifest binding the domain `kir-fit-daily-backup/archive-pair/v1`, UTC stamp, both exact filenames, byte counts and SHA-256 digests. It verifies the signature and uploads `kir-fit-receipt-<UTC>.json.part` to the same NAS directory. It compares the full download byte for byte, durably stores the identical signed receipt locally without overwriting an existing stamp and checks that copy. Only then does it rename the sidecar followed by both archives. Failed renames can leave a receipt or incomplete set. A receipt alone does not establish that the run completed.
+
+Signing, receipt or publication failures prevent rotation. After verified publication, rotation applies only to regular files strictly older than 30 days by UTC stamp. On the NAS it matches the two exact Fit archive names and the receipt inside their matching timestamp directory. Locally it matches only per-stamp receipts in `receipts/`. Other files, partial uploads, directories and signing state remain untouched. Investigate incomplete sets separately.
 
 The root-only status is replaced atomically after successful rotation and local cleanup. It contains the UTC start time, encrypted filenames, sizes and SHA-256 digests. A failure leaves the previous success intact. Monitor the service result and status age together. Inspect `journalctl -u kir-fit-backup.service` for failures. The job suppresses private diagnostics. Check space, source availability, credential provisioning, certificate validity and NAS permissions before retrying the service.
 
-For actual recovery, select one complete verified pair from the same directory. Use an isolated recovery host, private memory-backed staging and the offline key under the recovery operator's control. Verify ciphertext sizes and digests against the corresponding saved receipt where available. Decrypt and inspect both tar member lists before extraction. Reject unexpected paths or links. Never overwrite live paths during verification.
+### Authenticate both archives offline before decryption
+
+Select an explicit UTC stamp from the independent success record. Never infer the latest run from a NAS listing. An older valid signature alone cannot establish freshness. On an isolated recovery system use an independently reviewed copy of `backup.py`, the public PEM pinned for that stamp and private staging protected against concurrent writes. Obtain both ciphertexts and the matching signed sidecar from the same NAS directory. If the original host receipt is available, compare it byte for byte with the sidecar and stop on any difference. After host loss, the NAS sidecar can be verified using the independent pin and trusted stamp.
+
+The example assumes the selected stamp has been confirmed independently. Replace it with that exact value. The directory must contain the two unchanged ciphertext filenames.
+
+```sh
+set -eu
+stamp=20270310T030700Z
+pair=/recovery/private/"$stamp"
+python3 -I -B /recovery/reviewed/backup.py verify \
+  --stamp "$stamp" \
+  --public-key /recovery/trust/receipt-key.pub \
+  --receipt "$pair/kir-fit-receipt-$stamp.json" \
+  --directory "$pair"
+```
+
+The verifier runs offline without service credentials or a GPG key. It checks the signature, domain, trusted stamp and exact pair, then verifies both ciphertext sizes and SHA-256 digests. Require exit status zero before making the offline GPG recovery key available. Stop if the trusted stamp, pinned key, signed receipt or either archive is absent or mismatched. Unsigned historical pairs cannot pass this procedure. Never automatically fall back to an older pair. Select another recovery point only through an independent decision and repeat verification.
+
+Keep the verified inputs isolated and unchanged through decryption. Inspect both tar member lists before extraction. Reject unexpected paths or links. Never overwrite live paths during verification.
 
 - `kir-fit-pg-<UTC>.tar.gpg` contains `database.dump` and `controls.json`. Check the dump SHA-256 against `sha256`. Use PostgreSQL 15 `pg_restore --exit-on-error --single-transaction --no-owner --no-acl` against a new empty isolated database owned by the intended Fit role. Compare every table count with `counts` and check for invalid indexes using the `CONTROLS` query in the verified script inside a transaction. The dump covers the two schemas and excludes cluster roles and server configuration.
 - `kir-fit-files-<UTC>.tar.gpg` contains `.env` and the three directories named after the Docker volumes. Check contents, ownership and permissions before restoring to separately provisioned replacement volumes. Treat the configuration as sensitive. The database controls share the dump's snapshot. Files are read live afterward, so check database references against the restored uploads.

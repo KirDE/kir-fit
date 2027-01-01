@@ -1,5 +1,6 @@
-"""One Kir Fit backup. Run only through kir-fit-backup.service."""
+"""One Kir Fit backup under systemd, or offline verification of a signed pair."""
 
+import argparse
 import errno
 import ftplib
 import hashlib
@@ -24,6 +25,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
 PG_BIN = Path("/usr/lib/postgresql/15/bin")
 CONNECTION = ["-w", "-h", "/var/run/postgresql", "-p", "5433", "-U", "postgres", "-d", "fit_prod"]
 ENV_FILE = Path("/opt/kir-fit/repo/.env")
@@ -41,6 +45,8 @@ EXERCISE_STAGING = "repo_uploads/.kir-fit-exercise-staging-v1"
 STATE = Path("/var/lib/kir-fit-backup/last-success.json")
 STAMP = "%Y%m%dT%H%M%SZ"
 TASK = "kir-fit-daily-backup"
+RECEIPT_DOMAIN = TASK + "/archive-pair/v1"
+STAMP_PATTERN = r"[0-9]{8}T[0-9]{6}Z"
 
 EXPORT = """
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -696,39 +702,215 @@ def stream_upload(ftp, files):
     return {"name": files.name, "bytes": size, "sha256": sent.hexdigest()}
 
 
+def upload_checked(ftp, name, data):
+    ftp.storbinary("STOR " + name + ".part", ProgressReader(data))
+    data.seek(0)
+    verified = HashedReader(data)
+
+    def compare(block):
+        if verified.read(len(block)) != block:
+            raise ValueError("Read-back mismatch")
+
+    ftp.retrbinary("RETR " + name + ".part", compare)
+    if data.read(1):
+        raise ValueError("Truncated read-back")
+    return {"name": name, "bytes": verified.size, "sha256": verified.hash.hexdigest()}
+
+
 def verify_upload(ftp, path):
     if isinstance(path, StreamFiles):
         return stream_upload(ftp, path)
     with path.open("rb") as data:
-        ftp.storbinary("STOR " + path.name + ".part", ProgressReader(data))
-        data.seek(0)
-
-        def compare(block):
-            if data.read(len(block)) != block:
-                raise ValueError("Read-back mismatch")
-            if block:
-                watchdog.progress()
-
-        ftp.retrbinary("RETR " + path.name + ".part", compare)
-        if data.read(1):
-            raise ValueError("Truncated read-back")
-    return {"name": path.name, "bytes": path.stat().st_size, "sha256": digest(path)}
+        return upload_checked(ftp, path.name, data)
 
 
-def rotate(ftp, cutoff):
+def receipt_name(stamp):
+    return f"kir-fit-receipt-{stamp}.json"
+
+
+def stamp_date(stamp):
+    if not re.fullmatch(STAMP_PATTERN, stamp):
+        raise ValueError("Invalid Fit timestamp")
+    return datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+def manifest(stamp, archives):
+    stamp_date(stamp)
+    if not isinstance(archives, list) or len(archives) != 2:
+        raise ValueError("Expected one Fit archive pair")
+    for item, name in zip(archives, archive_names(stamp), strict=True):
+        if (not isinstance(item, dict) or set(item) != {"name", "bytes", "sha256"}
+                or item["name"] != name or type(item["bytes"]) is not int or item["bytes"] <= 0
+                or not re.fullmatch("[0-9a-f]{64}", item["sha256"])):
+            raise ValueError("Invalid Fit archive record")
+    return {"domain": RECEIPT_DOMAIN, "stamp": stamp, "archives": archives}
+
+
+def check_receipt(data, stamp, public):
+    envelope = json.loads(data)
+    body = manifest(stamp, envelope["manifest"]["archives"])
+    signature = envelope["signature"]
+    if (not re.fullmatch("[0-9a-f]{128}", signature)
+            or data != canonical({"manifest": body, "signature": signature}) + b"\n"):
+        raise ValueError("Unexpected signed receipt")
+    public.verify(bytes.fromhex(signature), canonical(body))
+    return body["archives"]
+
+
+def signed_receipt(signer, stamp, archives):
+    body = manifest(stamp, archives)
+    signature = signer.sign(canonical(body))
+    return canonical({"manifest": body, "signature": signature.hex()}) + b"\n"
+
+
+def sync_directory(directory):
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_state(target, data, *, replace=False):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            if replace:
+                os.replace(path, target)
+            else:
+                # Never overwrite a signing identity or a prior timestamp.
+                os.link(path, target)
+        finally:
+            path.unlink(missing_ok=True)
+    sync_directory(target.parent)
+
+
+def private_directory(path):
+    info = path.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise PermissionError("Unsafe backup state directory")
+
+
+def open_regular(path, *, dir_fd=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError("Expected a regular file")
+    return os.fdopen(fd, "rb")
+
+
+def read_small(path, *, private=False):
+    with open_regular(path) as source:
+        info = os.fstat(source.fileno())
+        if private and (info.st_uid != os.geteuid() or info.st_nlink != 1
+                        or stat.S_IMODE(info.st_mode) != 0o600):
+            raise PermissionError("Unsafe backup state file")
+        data = source.read(4097)
+        if len(data) > 4096 or len(data) != info.st_size:
+            raise ValueError("Invalid key or receipt length")
+        return data
+
+
+def public_pem(key):
+    return key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def signing_key():
+    root = STATE.parent
+    private_directory(root)
+    receipts = root / "receipts"
+    secret = root / "receipt-key.pem"
+    export = root / "receipt-key.pub"
+    pin = receipts / "signer.sha256"
+    # The directory also records onboarding, even if both key files disappear.
+    # A partial initialization requires operator intervention.
+    if not any(os.path.lexists(p) for p in (receipts, secret, export)):
+        receipts.mkdir(mode=0o700)
+        sync_directory(root)
+        key = Ed25519PrivateKey.generate()
+        public = public_pem(key.public_key())
+        write_state(secret, key.private_bytes(serialization.Encoding.PEM,
+                                            serialization.PrivateFormat.PKCS8,
+                                            serialization.NoEncryption()))
+        write_state(export, public)
+        write_state(pin, hashlib.sha256(public).hexdigest().encode("ascii"))
+    private_directory(receipts)
+    key = serialization.load_pem_private_key(read_small(secret, private=True), password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("Invalid signing identity")
+    public = public_pem(key.public_key())
+    if (read_small(export, private=True) != public
+            or read_small(pin, private=True) != hashlib.sha256(public).hexdigest().encode("ascii")):
+        raise ValueError("Changed signing identity")
+    return key
+
+
+def verify_pair(stamp, public_key, receipt, directory):
+    stamp_date(stamp)
+    pem = read_small(public_key)
+    public = serialization.load_pem_public_key(pem)
+    if not isinstance(public, Ed25519PublicKey) or public_pem(public) != pem:
+        raise ValueError("Expected a pinned Ed25519 public key")
+    archives = check_receipt(read_small(receipt), stamp, public)
+    parent = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        for item in archives:
+            with open_regular(item["name"], dir_fd=parent) as data:
+                before = os.fstat(data.fileno())
+                if (before.st_size != item["bytes"]
+                        or hashlib.file_digest(data, "sha256").hexdigest() != item["sha256"]
+                        or os.fstat(data.fileno()).st_ctime_ns != before.st_ctime_ns):
+                    raise ValueError("Archive verification failed")
+    finally:
+        os.close(parent)
+
+
+def rotate_receipts(cutoff):
+    directory = STATE.parent / "receipts"
+    private_directory(directory)
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            match = re.fullmatch(rf"kir-fit-receipt-({STAMP_PATTERN})\.json", entry.name)
+            if not match:
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+                continue
+            try:
+                date = stamp_date(match[1])
+            except ValueError:
+                continue
+            if date < cutoff:
+                os.unlink(entry.path)
+    sync_directory(directory)
+
+
+def rotate(ftp, cutoff, *, signed=False):
     for stamp, attrs in ftp.mlsd():
-        if attrs.get("type") != "dir" or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", stamp):
+        if attrs.get("type") != "dir":
             continue
         try:
-            date = datetime.strptime(stamp, STAMP).replace(tzinfo=timezone.utc)
+            date = stamp_date(stamp)
         except ValueError:
             continue
         if date >= cutoff:
             continue
         owned = archive_names(stamp)
+        if signed:
+            owned += (receipt_name(stamp),)
         for name, entry in ftp.mlsd(stamp):
             if entry.get("type") == "file" and name in owned:
                 ftp.delete(f"{stamp}/{name}")
+    if signed:
+        rotate_receipts(cutoff)
 
 
 def pinned_context(pem):
@@ -784,7 +966,7 @@ class PinnedFTP(ftplib.FTP_TLS):
         return conn, size
 
 
-def transfer(config, pair, taken, on_verified=None):
+def transfer(config, pair, taken, on_verified=None, *, signer=None):
     base = config["tasks"]
     if not re.fullmatch(r"/Storage/Backups/OpenClaw/telegram/-?[0-9]+/[0-9]+/tasks", base):
         raise ValueError("Invalid NAS task root")
@@ -806,25 +988,31 @@ def transfer(config, pair, taken, on_verified=None):
         ftp.mkd(stamp)
         ftp.cwd(f"{folder}/{stamp}")
         receipts = [verify_upload(ftp, path) for path in pair]
+        if signer is not None:
+            sidecar = receipt_name(stamp)
+            data = signed_receipt(signer, stamp, receipts)
+            if check_receipt(data, stamp, signer.public_key()) != receipts:
+                raise ValueError("Signed records differ from verified uploads")
+            upload_checked(ftp, sidecar, io.BytesIO(data))
+            local = STATE.parent / "receipts" / sidecar
+            private_directory(local.parent)
+            write_state(local, data)
+            if read_small(local, private=True) != data:
+                raise ValueError("Local receipt mismatch")
+            # Keep the second archive rename as the verified-pair boundary.
+            ftp.rename(sidecar + ".part", sidecar)
         for path in pair:
             ftp.rename(path.name + ".part", path.name)
         if on_verified is not None:
             on_verified()
         ftp.cwd(folder)
-        rotate(ftp, taken - timedelta(days=30))
+        cutoff = taken - timedelta(days=30)
+        rotate(ftp, cutoff, signed=signer is not None)
     return receipts
 
 
 def publish(status):
-    with tempfile.NamedTemporaryFile(dir=STATE.parent, delete=False) as tmp:
-        path = Path(tmp.name)
-        try:
-            tmp.write(json.dumps(status).encode() + b"\n")
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            os.replace(path, STATE)
-        finally:
-            path.unlink(missing_ok=True)
+    write_state(STATE, json.dumps(status).encode() + b"\n", replace=True)
 
 
 def run(on_verified=None):
@@ -833,10 +1021,11 @@ def run(on_verified=None):
     config = json.loads((creds / "nas.json").read_bytes())
     if sp.check_output(["/usr/bin/stat", "-f", "-c", "%T", "/tmp"]) != b"tmpfs\n":
         raise RuntimeError("Private tmpfs required")
+    signer = signing_key()
     taken = datetime.now(timezone.utc).replace(microsecond=0)
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         pair = archives(Path(tmp), creds / "public-key.asc", taken.strftime(STAMP))
-        receipts = transfer(config, pair, taken, on_verified)
+        receipts = transfer(config, pair, taken, on_verified, signer=signer)
         status = {"takenAt": taken.isoformat(), "archives": receipts}
     publish(status)
 
@@ -873,5 +1062,23 @@ def main():
         return os.EX_TEMPFAIL if not verified and transient(error) else 1
 
 
+def verify_cli(args):
+    parser = argparse.ArgumentParser(description="Authenticate both Kir Fit ciphertexts offline.",
+                                     allow_abbrev=False)
+    parser.add_argument("command", choices=["verify"])
+    parser.add_argument("--stamp", required=True, help="Independently trusted YYYYMMDDTHHMMSSZ")
+    parser.add_argument("--public-key", type=Path, required=True, help="Pinned Ed25519 public PEM")
+    parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument("--directory", type=Path, required=True, help="Directory holding both ciphertexts")
+    options = parser.parse_args(args)
+    try:
+        verify_pair(options.stamp, options.public_key, options.receipt, options.directory)
+    except Exception:
+        print("Kir Fit verification failed. Do not decrypt.", file=sys.stderr)
+        return 1
+    print(f"Verified both Kir Fit archives for {options.stamp}.")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(verify_cli(sys.argv[1:]) if len(sys.argv) > 1 else main())
