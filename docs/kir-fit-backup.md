@@ -102,7 +102,7 @@ Before encryption the job compares both inventories, including table data. It ig
 
 ### Live file capture
 
-The job normally builds a private tar in tmpfs. Each capture lists directories once per attempt and opens entries relative to their directory descriptors without following links. New names after that listing wait for the next capture. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
+The job normally builds a private tar in tmpfs. Both modes finish listing each directory before copying any of its children. A name created during the scan may appear in that listing. Once the scan ends, later publications in that directory wait for the next capture, even if encryption or FTPS is slow. Each directory has its own listing time. The job opens entries relative to their directory descriptors without following links. Changes to a directory's timestamps alone are harmless. Each file retains its initial owner, group, permissions, modification time and byte count. The job compares the staged bytes against a second read from the same descriptor.
 
 The capture rules follow the application's write patterns. Each file has its own capture time, which can differ from the database snapshot.
 
@@ -117,7 +117,9 @@ On a transient capture error (`EAGAIN` or `ESTALE`), the job discards the partia
 
 ### Streaming when the files archive exceeds tmpfs capacity
 
-If staging reaches its budget or local file encryption reports `ENOSPC`, the job discards the incomplete local files archive and keeps the encrypted database archive. It starts a fresh traversal using the same source checks. The tar flows through GPG to the files `.part` object over the same protected FTPS connection. No complete files tar or files ciphertext is retained locally in this mode. Allow tmpfs space alongside the encrypted database for the largest individual nutrition job, including tar overhead. If a single job cannot fit even during streaming, the backup fails without publishing the pair.
+If staging reaches its budget or local file encryption reports `ENOSPC`, the job discards the incomplete local files archive and keeps the encrypted database archive. It starts a fresh traversal using the same source checks. The tar flows through GPG to the files `.part` object over the same protected FTPS connection. No complete files tar or files ciphertext is retained locally in this mode.
+
+Streaming records directory names in anonymous files on the service's private tmpfs. It stores the original filesystem bytes with a two-byte length per name and reads one record at a time. Parent listings remain open while the job processes subdirectories. Allow space for the largest combined size of listings along any active path, the encrypted database and the largest individual nutrition job including tar overhead. Each nutrition job still keeps its own member names in memory for manifest checks. A failed scan, short listing read or write, or exhausted tmpfs stops the attempt without publishing a partial pair.
 
 Budget for two reads of the source files, encryption, a full upload and a full download of both archives. Incompressible images can produce ciphertext as large as the input plus archive and encryption overhead. Allow additional time for discarded staging work and retries. The NAS needs space for retained backups, the new pair and any unfinished parts before rotation. Streaming cannot compensate for insufficient NAS space, a database archive that exceeds tmpfs or sustained throughput too low for daily recovery points. Monitor elapsed time and the age of the latest verified pair as volumes grow.
 

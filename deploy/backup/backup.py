@@ -404,6 +404,39 @@ def add_child(archive, parent, name, label):
         raise
 
 
+def add_stream_children(archive, fd, label):
+    # Finish the live scan before any child can block on GPG or FTPS.
+    # The service mounts a private tmpfs at /tmp. Keep one listing per
+    # active directory, with no Python collection proportional to its width.
+    with tempfile.TemporaryFile(dir="/tmp") as listing:
+        count = 0
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                raw = os.fsencode(entry.name)
+                record = len(raw).to_bytes(2, "big") + raw
+                if listing.write(record) != len(record):
+                    raise OSError(errno.EIO, "Short directory listing write")
+                count += 1
+                watchdog.progress()
+
+        listing.flush()
+        listing.seek(0)
+        # Count records independently so even EOF on a record boundary fails.
+        for _ in range(count):
+            header = listing.read(2)
+            if len(header) != 2:
+                raise OSError(errno.EIO, "Truncated directory listing")
+            size = int.from_bytes(header, "big")
+            raw = listing.read(size)
+            if (len(raw) != size or raw in (b"", b".", b"..")
+                    or b"/" in raw or b"\0" in raw):
+                raise OSError(errno.EIO, "Invalid directory listing entry")
+            name = os.fsdecode(raw)
+            add_child(archive, fd, name, f"{label}/{name}")
+        if listing.read(1):
+            raise OSError(errno.EIO, "Unexpected directory listing data")
+
+
 def add_tree(archive, parent, name, label, directory):
     # Anchor every lookup to an open directory. Never follow links from the
     # mutable checkout or a volume, including during concurrent replacement.
@@ -442,11 +475,8 @@ def add_tree(archive, parent, name, label, directory):
             if photo_job:
                 return add_job(archive, parent, name, fd, before, info)
             archive.addfile(info)
-            # Avoid keeping a whole volume's names in RAM while streaming.
             if streaming:
-                with os.scandir(fd) as entries:
-                    for child in entries:
-                        add_child(archive, fd, child.name, f"{label}/{child.name}")
+                add_stream_children(archive, fd, label)
             else:
                 for child in sorted(os.listdir(fd)):
                     add_child(archive, fd, child, f"{label}/{child}")
