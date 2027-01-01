@@ -1,0 +1,98 @@
+# Kir Fit daily backup
+
+The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A missed run catches up when the persistent timer becomes active. Application deployments do not install or update this job. No database, Docker or application service needs a restart.
+
+## Check the host and destination
+
+- Use Linux with systemd credentials and mount namespaces, Python 3.11+, GnuPG with `--recipient-file`, coreutils and PostgreSQL 15 tools under `/usr/lib/postgresql/15/bin`. The pinned FTPS mode and the offline certificate tests require `cryptography` for the system Python (Debian package `python3-cryptography`).
+- Confirm the local peer rule for OS user `postgres` and database role `postgres`. The job uses the Unix socket in `/var/run/postgresql`, port 5433 and database `fit_prod`. It checks the server major version, cluster name `15/main`, port, database, user, local connection and primary status. It ignores application connection settings. Both `public` and `prisma` must contain tables and have no invalid indexes.
+- Check that `/opt/kir-fit/repo/.env` is a nonempty regular file. It is archived as data and never sourced. Confirm the three mountpoints with the command below. Each must be `/var/lib/docker/volumes/<name>/_data`. The job reads these paths directly. Missing paths, links, special files and changes detected during a read fail the run.
+
+```sh
+docker volume inspect --format '{{.Name}} {{.Mountpoint}}' \
+  repo_uploads repo_nutrition_private repo_analysis_logs
+```
+
+- Allow space in the private tmpfs for the larger of the dump plus its ciphertext and both ciphertexts together, with overhead. The mount limit is half of RAM. Use a host with swap disabled or encrypted. The service discards its mount on exit, including forced termination. Insufficient space fails the run.
+- Provision the dedicated NAS folder `/Storage/Backups/OpenClaw/telegram/<chat-id>/<topic-id>/tasks/kir-fit-daily-backup` using the recorded Fit topic identifiers. Use a dedicated account scoped to this folder. Require explicit FTPS with one of the trust modes below, passive data connections, AUTH TLS, PROT P, MKD, STOR, RETR, rename, MLSD and DELE. The absolute folder must be visible under that exact path. The job creates one UTC timestamp directory per run.
+
+## Verify locally before installation
+
+Run from the repository root in an isolated Linux test environment as an unprivileged user with writable tmpfs at `/dev/shm`. The first command uses archive fixtures, mocked FTP transfers and in-memory TLS handshakes with disposable certificates. The second needs PostgreSQL 15 server and client binaries, GPG and permission to create local Unix sockets.
+
+```sh
+python3 -B -m unittest discover -s tests/backup -v
+python3 -I -B tests/backup/restore.py
+systemd-analyze verify deploy/backup/kir-fit-backup.service deploy/backup/kir-fit-backup.timer
+systemd-analyze calendar '*-*-* 03:07:00 UTC'
+```
+
+The drill starts a disposable cluster with TCP disabled and a private socket inside a mode 0700 directory. Local trust is confined to that cluster. It creates synthetic rows and files, generates a one-day disposable key and supplies only its public export to the archiver. A concurrent insert after snapshot export must be absent from the restore. The drill decrypts both archives, compares file bytes, verifies the dump digest, restores into a second empty database in one transaction, checks both schemas and confirms that an unrelated schema was excluded. It stops its cluster and agent and removes the temporary directory. It uses no NAS access, production data or production private key.
+
+## Provision credentials and install
+
+Use a root-only directory outside the checkout for reviewed release files. Copy only `backup.py`, `kir-fit-backup.service` and `kir-fit-backup.timer` from `deploy/backup/` into `/root/kir-fit-backup-release/` as root-owned regular files. Verify their SHA-256 digests against a manifest independently obtained from the reviewed revision. Keep the directory, manifest and parent directories protected from writes by the deployment user. Run the following as root from this protected directory.
+
+```sh
+cd /root/kir-fit-backup-release
+sha256sum --check --strict SHA256SUMS
+install -d -o root -g root -m 0700 /etc/kir-fit-backup /usr/local/lib/kir-fit-backup
+```
+
+Stop on any mismatch. Provision these two root-owned files with mode 0600 using the protected credential store. Avoid shell arguments, command history, logs and repository files.
+
+| File under `/etc/kir-fit-backup/` | Contents |
+| --- | --- |
+| `nas.json` | One JSON object with nonempty string fields `host` (DNS name only), `user`, `password`, `tasks` (absolute Fit topic path ending in `/tasks`, no trailing slash), optional integer `port` (default 21) and optional string `pinned_leaf_pem`. |
+| `public-key.asc` | One ASCII-armored public encryption key. Verify its full fingerprint with the recovery operator through an independent channel. Keep the private key offline. |
+
+### Choose the FTPS trust mode
+
+Omit `pinned_leaf_pem` for the system trust store and mandatory hostname verification. A server using a separately verified certificate with a mismatched hostname requires the pinned mode.
+
+For pinned mode, put the entire verified leaf certificate in `pinned_leaf_pem` as one JSON string, including the PEM certificate delimiters and JSON-escaped line breaks (`\n`). Verify its SHA-256 fingerprint independently before provisioning. Supply exactly one end-entity certificate. CA certificates, bundles, private keys, empty strings and null values are rejected. Keep the existing host, port and task path.
+
+The pinned TLS context starts empty and trusts only that leaf with partial-chain validation. It requires a valid certificate and skips hostname matching. The job also compares the exact DER bytes after AUTH TLS before sending login credentials and on every protected data connection before using it. Failure aborts the run without falling back to system trust. Renewal requires independent verification and replacement of the pin even when the server keeps its key. Update the protected credential and confirm a successful manual run after rotation. Never print the JSON credential for troubleshooting.
+
+### Start the job
+
+Systemd loads these files into its credential directory for each run. The job appends the fixed task folder. Install only the verified copies and check the first run before enabling the timer.
+
+```sh
+set -eu
+cd /root/kir-fit-backup-release
+sha256sum --check --strict SHA256SUMS
+install -o root -g root -m 0600 backup.py /usr/local/lib/kir-fit-backup/backup.py
+install -o root -g root -m 0644 kir-fit-backup.service kir-fit-backup.timer /etc/systemd/system/
+systemd-analyze verify /etc/systemd/system/kir-fit-backup.service /etc/systemd/system/kir-fit-backup.timer
+systemctl daemon-reload
+systemctl start kir-fit-backup.service
+systemctl show kir-fit-backup.service -p Result -p ExecMainStatus
+cat /var/lib/kir-fit-backup/last-success.json
+```
+
+Confirm a fresh `takenAt`, two nonempty archives and matching sizes in the NAS timestamp directory. Then run the following.
+
+```sh
+systemctl enable --now kir-fit-backup.timer
+systemctl list-timers --all kir-fit-backup.timer
+```
+
+Check the next natural run in the same way. To suspend future runs, use `systemctl disable --now kir-fit-backup.timer`. To update, repeat the protected verification and installation procedure when the service is idle.
+
+## Verification, retention and recovery
+
+PostgreSQL 15 can emit `CREATE SCHEMA public` when `public` is selected explicitly. The job inspects the schema SQL produced by `pg_restore` for the strictly scoped custom dump. If that statement is present, it records the archive inventory and reuses the same tmpfs file for a second custom dump from the same exported snapshot. It excludes every other user schema by literal name from that snapshot and lets PostgreSQL handle the built-in `public` schema. Allow time for two database reads.
+
+Before encryption the job compares both inventories, including table data. It ignores per-dump entry numbering and the built-in `public` schema's own definition, comment and ACL. Unexpected objects, missing entries or a remaining `CREATE SCHEMA public` fail the run. Only the final archive is hashed for `controls.json`. Restore into a fresh database with its existing `public` schema intact.
+
+The job uploads each encrypted file with a temporary `.part` suffix and compares every downloaded byte including the end of the stream. It renames both only after both comparisons pass. Only then can it delete files strictly older than 30 days by UTC timestamp. Only regular files with either exact name below inside their matching timestamp directory qualify. Other files, incomplete uploads and directories stay untouched. Ignore incomplete pairs. Investigate leftover partial uploads separately.
+
+The root-only status is replaced atomically after successful rotation and local cleanup. It contains the UTC start time, encrypted filenames, sizes and SHA-256 digests. A failure leaves the previous success intact. Monitor the service result and status age together. Inspect `journalctl -u kir-fit-backup.service` for failures. The job suppresses private diagnostics. Check space, source availability, credential provisioning, certificate validity and NAS permissions before retrying the service.
+
+For actual recovery, select one complete verified pair from the same directory. Use an isolated recovery host, private memory-backed staging and the offline key under the recovery operator's control. Verify ciphertext sizes and digests against the corresponding saved receipt where available. Decrypt and inspect both tar member lists before extraction. Reject unexpected paths or links. Never overwrite live paths during verification.
+
+- `kir-fit-pg-<UTC>.tar.gpg` contains `database.dump` and `controls.json`. Check the dump SHA-256 against `sha256`. Use PostgreSQL 15 `pg_restore --exit-on-error --single-transaction --no-owner --no-acl` against a new empty isolated database owned by the intended Fit role. Compare every table count with `counts` and check for invalid indexes using the `CONTROLS` query in the verified script inside a transaction. The dump covers the two schemas and excludes cluster roles and server configuration.
+- `kir-fit-files-<UTC>.tar.gpg` contains `.env` and the three directories named after the Docker volumes. Check contents, ownership and permissions before restoring to separately provisioned replacement volumes. Treat the configuration as sensitive. The database controls share the dump's snapshot. Files are read live afterward, so check database references against the restored uploads.
+
+Remove temporary recovery material after verification. Keep backup copies only on the NAS.

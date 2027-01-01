@@ -1,0 +1,24 @@
+[Unit]
+Description=Encrypted Kir Fit backup to NAS
+Wants=network-online.target
+After=network-online.target postgresql@15-main.service docker.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+LoadCredential=nas.json:/etc/kir-fit-backup/nas.json
+LoadCredential=public-key.asc:/etc/kir-fit-backup/public-key.asc
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/kir-fit-backup/backup.py
+StateDirectory=kir-fit-backup
+StateDirectoryMode=0700
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,noexec,mode=0700,size=50%
+Environment=TMPDIR=/tmp
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+TimeoutStartSec=1h
