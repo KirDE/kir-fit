@@ -15,6 +15,8 @@ import subprocess as sp
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -69,6 +71,56 @@ WHERE nspname NOT IN ('public', 'prisma', 'information_schema')
 """
 
 
+class Watchdog:
+    """Share one rate limit between the tar producer and the FTPS consumer."""
+
+    def __init__(self):
+        self.address = None
+        self.lock = threading.Lock()
+        self.next_ping = 0
+
+    def enable(self, env):
+        address = env.get("NOTIFY_SOCKET")
+        if not address or env.get("WATCHDOG_PID", str(os.getpid())) != str(os.getpid()):
+            return
+        timeout = int(env.get("WATCHDOG_USEC", "0"))
+        if timeout > 0:
+            self.interval = min(60, timeout / 2_000_000)
+            self.address = "\0" + address[1:] if address.startswith("@") else address
+
+    def progress(self):
+        if not self.address or time.monotonic() < self.next_ping:
+            return
+        with self.lock:
+            now = time.monotonic()
+            if now < self.next_ping:
+                return
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+                notify.settimeout(1)
+                notify.sendto(b"WATCHDOG=1", self.address)
+            self.next_ping = now + self.interval
+
+
+watchdog = Watchdog()
+
+
+class ProgressReader:
+    """Observe bounded reads by tar, copyfileobj and FTP.storbinary."""
+
+    def __init__(self, source):
+        self.source = source
+
+    @property
+    def name(self):
+        return self.source.name
+
+    def read(self, size=-1):
+        block = self.source.read(size)
+        if block:
+            watchdog.progress()
+        return block
+
+
 def postgres_process():
     # Never inherit libpq settings, the credentials directory or root's groups.
     return dict(user="postgres", group="postgres", extra_groups=[], cwd="/",
@@ -86,8 +138,12 @@ def read_controls(output):
 
 
 def digest(path):
+    result = hashlib.sha256()
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        while block := stream.read(1024 * 1024):
+            result.update(block)
+            watchdog.progress()
+    return result.hexdigest()
 
 
 def toc(dump, pg):
@@ -162,18 +218,19 @@ def database(work):
 class FileTar(tarfile.TarFile):
     def addfile(self, tarinfo, fileobj=None):
         super().addfile(tarinfo, fileobj)
+        watchdog.progress()  # Includes directories and empty files.
         # A write-only tar never needs the accumulated index of prior members.
         self.members.clear()
 
 
-class HashedReader:
+class HashedReader(ProgressReader):
     def __init__(self, source):
-        self.source = source
+        super().__init__(source)
         self.hash = hashlib.sha256()
         self.size = 0
 
     def read(self, size):
-        block = self.source.read(size)
+        block = super().read(size)
         self.hash.update(block)
         self.size += len(block)
         return block
@@ -195,6 +252,7 @@ def verify_prefix(fd, size, *, manifest, snapshot=None, captured=None):
             second.update(block)
         elif block != snapshot.read(length):
             raise RuntimeError("File contents changed during backup")
+        watchdog.progress()
         if manifest:
             contents.extend(block)
     if captured is not None and (captured.size != size or captured.hash.digest() != second.digest()):
@@ -343,7 +401,7 @@ def add_tree(archive, parent, name, label, directory):
             info.size = before.st_size
             with os.fdopen(fd, "rb", buffering=0, closefd=False) as data:
                 # addfile copies exactly info.size bytes and fails on short reads.
-                reader = HashedReader(data) if streaming else data
+                reader = HashedReader(data) if streaming else ProgressReader(data)
                 archive.addfile(info, reader)
             copied = os.fstat(fd)
             if streaming:
@@ -450,7 +508,7 @@ def encrypt(work, key, name, sources=None, *, snapshot=None):
                 full = pool.submit(out_of_space, gpg.stderr)
                 try:
                     with gpg.stdin:
-                        shutil.copyfileobj(snapshot, gpg.stdin)
+                        shutil.copyfileobj(ProgressReader(snapshot), gpg.stdin)
                 except BrokenPipeError:
                     if full.result():
                         raise OSError(errno.ENOSPC, "File ciphertext exceeds tmpfs")
@@ -506,6 +564,8 @@ def stream_upload(ftp, files):
             nonlocal size
             sent.update(block)
             size += len(block)
+            if block:
+                watchdog.progress()
 
         with sp.Popen(gpg_command(files.work, files.key, "-"), stdin=sp.PIPE,
                       stdout=sp.PIPE, stderr=sp.DEVNULL) as gpg:
@@ -535,8 +595,12 @@ def stream_upload(ftp, files):
 
     def compare(block):
         nonlocal count
+        if count + len(block) > size:
+            raise ValueError("Streamed ciphertext read-back mismatch")
         received.update(block)
         count += len(block)
+        if block:
+            watchdog.progress()
 
     ftp.retrbinary("RETR " + part, compare)
     if count != size or received.digest() != sent.digest():
@@ -548,12 +612,14 @@ def verify_upload(ftp, path):
     if isinstance(path, StreamFiles):
         return stream_upload(ftp, path)
     with path.open("rb") as data:
-        ftp.storbinary("STOR " + path.name + ".part", data)
+        ftp.storbinary("STOR " + path.name + ".part", ProgressReader(data))
         data.seek(0)
 
         def compare(block):
             if data.read(len(block)) != block:
                 raise ValueError("Read-back mismatch")
+            if block:
+                watchdog.progress()
 
         ftp.retrbinary("RETR " + path.name + ".part", compare)
         if data.read(1):
@@ -710,6 +776,7 @@ def main():
         marker = Path(os.environ["RUNTIME_DIRECTORY"]) / "pair-verified"
         if marker.exists():
             return 1
+        watchdog.enable(os.environ)
         run(mark_verified)
         return 0
     except Exception as error:

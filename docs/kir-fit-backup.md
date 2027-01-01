@@ -1,6 +1,6 @@
 # Kir Fit daily backup
 
-The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A missed run catches up when the persistent timer becomes active. Application deployments do not install or update this job. No database, Docker or application service needs a restart.
+The host timer runs at 03:07 UTC daily with up to five minutes of jitter. A missed run catches up when the persistent timer becomes active. A long backup can span timer ticks. A tick while the service is active does not start a parallel backup or queue another run. Application deployments do not install or update this job. No database, Docker or application service needs a restart.
 
 ## Check the host and destination
 
@@ -116,15 +116,19 @@ On a transient capture error (`EAGAIN` or `ESTALE`), the job discards the partia
 
 ### Streaming when the files archive exceeds tmpfs capacity
 
-If staging reaches its budget or local file encryption reports `ENOSPC`, the job discards the incomplete local files archive and keeps the encrypted database archive. It starts a fresh traversal using the same source checks. The tar flows through GPG to the files `.part` object over the same protected FTPS connection. No complete files tar or files ciphertext is retained locally in this mode. Allow enough transfer bandwidth for both upload and read-back within the one-hour attempt.
+If staging reaches its budget or local file encryption reports `ENOSPC`, the job discards the incomplete local files archive and keeps the encrypted database archive. It starts a fresh traversal using the same source checks. The tar flows through GPG to the files `.part` object over the same protected FTPS connection. No complete files tar or files ciphertext is retained locally in this mode.
+
+Budget for two reads of the source files, encryption, a full upload and a full download of both archives. Incompressible images can produce ciphertext as large as the input plus archive and encryption overhead. Allow additional time for discarded staging work and retries. The NAS needs space for retained backups, the new pair and any unfinished parts before rotation. Streaming cannot compensate for insufficient NAS space, a database archive that exceeds tmpfs or sustained throughput too low for daily recovery points. Monitor elapsed time and the age of the latest verified pair as volumes grow.
 
 For each file the producer counts and hashes exactly the initial bytes fed to tar. It rereads that extent from the pinned descriptor and checks its SHA-256. A transient capture error permits one fresh traversal and replacement of the unfinished files part after the previous transfer has closed. A source error, failed GPG process or interrupted transfer prevents publication. Incomplete remote parts can remain for inspection.
 
 Uploads, images and logs are processed in chunks regardless of size. The job still parses individual nutrition manifests to validate image references. To bound that JSON buffer, a single manifest above 8 MiB fails validation in either mode. The job never skips the manifest or publishes a truncated archive.
 
-### Service retries
+### Progress watchdog and service retries
 
-On systemd 255, `Type=exec` supports `RestartForceExitStatus=75`. `RuntimeMaxSec=1h` limits each running attempt to one hour.
+The `Type=exec` service uses `WatchdogSec=1h` and `NotifyAccess=main`. There is no fixed run duration. Systemd stops an attempt if an hour passes after startup or the last watchdog notification without another notification. The main Python process sends only `WATCHDOG=1`, at most once a minute, as it processes data. Both capture modes report progress within large files, including the second source read. Feeding GPG, sending ciphertext, checking read-back and hashing local archives also advance the watchdog. A stalled job cannot keep itself alive with an idle heartbeat.
+
+Time spent waiting for external tools or a database query without observable progress counts toward the timeout. A single such wait can still expire the watchdog. Individual network operations retain their shorter timeouts.
 
 Systemd waits five minutes before retrying an abnormal termination, timeout or temporary failure (exit 75). The unit permits three starts in four hours, including the original start and any manual starts. Temporary failures include exhausted staging retries, network interruptions, temporary DNS errors and transient FTP replies. Invalid credentials or certificates, unsafe sources and verification failures do not request a retry. Each retry starts with fresh private storage and a new timestamp.
 
