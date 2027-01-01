@@ -1,12 +1,11 @@
-import { defineConfig } from "prisma/config";
+import { definePrismaConfig } from "prisma/config";
+import { defineConfig } from "@prisma/orm-postgres/config";
 import "./src/env.ts";
 
-export default defineConfig({
-  schema: "prisma/schema.prisma",
-  migrations: {
-    path: "prisma/migrations",
-    seed: "tsx prisma/seed.ts",
-  },
-  // Docker generates the client before any runtime secrets are available.
-  datasource: process.env.DATABASE_URL ? { url: process.env.DATABASE_URL } : undefined,
+export default definePrismaConfig({
+  orm: defineConfig({
+    contract: "prisma/schema.prisma",
+    output: "src/prisma",
+    db: { connection: process.env.DATABASE_URL },
+  }),
 });

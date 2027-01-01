@@ -1,3 +1,4 @@
+import { BigNumber } from "@prisma/orm-postgres/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
 import request from "supertest";
@@ -15,26 +16,45 @@ describe.skipIf(!process.env.DATABASE_URL)("named workout plans and schedule", (
   beforeAll(async () => {
     process.env.NODE_ENV = "test"; process.env.JWT_SECRET = secret; process.env.UPLOAD_DIR = `/tmp/${prefix}`; process.env.OPENAI_API_KEY = "";
     api = await import("./server.js");
-    for (const id of machineIds) await api.prisma.exercise.create({ data: { id, nameEn: id, nameDe: id, description: "Test", instructions: "Controlled motion", targetMuscles: [], equipmentType: "machine", exerciseType: "isolation", defaultSets: 3, minReps: 8, maxReps: 12, defaultRestSeconds: 90, defaultIncrement: 2.5 } });
+    for (const id of machineIds) await api.db.orm.public.Exercise.create({id,
+nameEn: id,
+nameDe: id,
+description: "Test",
+instructions: "Controlled motion",
+targetMuscles: [],
+equipmentType: "machine",
+exerciseType: "isolation",
+defaultSets: 3,
+minReps: 8,
+maxReps: 12,
+defaultRestSeconds: 90,
+defaultIncrement: new BigNumber(2.5)});
     for (const other of [false, true]) {
-      const user = await api.prisma.user.create({ data: { username: `${prefix}-${other}`, displayName: "Plan Test" } });
-      const program = await api.prisma.workoutProgram.create({ data: { userId: user.id, name: prefix, active: true, preferredWeekdays: [1, 4] } });
-      const template = await api.prisma.workoutTemplate.create({ data: { programId: program.id, name: "Default", exercises: { create: { ...entry(machineIds[0]), sortOrder: 1 } } } });
-      await api.prisma.workoutDayAssignment.createMany({ data: [1,4].map((weekday) => ({ programId: program.id, weekday, templateId: template.id })) });
+      const user = await api.db.orm.public.User.create({username: `${prefix}-${other}`,
+displayName: "Plan Test"});
+      const program = await api.db.orm.public.WorkoutProgram.create({userId: user.id,
+name: prefix,
+active: true,
+preferredWeekdays: [1, 4]});
+      const template = await api.db.orm.public.WorkoutTemplate.create({programId: program.id,
+name: "Default",
+exercises: q=>q.create({...entry(machineIds[0]), increment:new BigNumber(2.5),
+sortOrder: 1})});
+      await api.db.orm.public.WorkoutDayAssignment.createAll([1,4].map((weekday) => ({ programId: program.id, weekday, templateId: template.id })));
       if (other) { otherUid = user.id; foreignId = template.id; }
       else { uid = user.id; defaultId = template.id; token = jwt.sign({ sub: uid }, secret); }
     }
   });
   afterAll(async () => {
     for (const userId of [uid, otherUid].filter(Boolean)) {
-      await api.prisma.workoutSession.deleteMany({ where: { userId } });
-      await api.prisma.workoutDayAssignment.deleteMany({ where: { program: { userId } } });
-      await api.prisma.workoutTemplateExercise.deleteMany({ where: { template: { program: { userId } } } });
-      await api.prisma.workoutTemplate.deleteMany({ where: { program: { userId } } });
-      await api.prisma.workoutProgram.deleteMany({ where: { userId } });
-      await api.prisma.user.delete({ where: { id: userId } });
+      await api.db.orm.public.WorkoutSession.where({userId}).deleteAndCount();
+      await api.db.orm.public.WorkoutDayAssignment.where(r=>r.program.some({ userId })).deleteAndCount();
+      await api.db.orm.public.WorkoutTemplateExercise.where(r=>r.template.some(t=>t.program.some({ userId }))).deleteAndCount();
+      await api.db.orm.public.WorkoutTemplate.where(r=>r.program.some({ userId })).deleteAndCount();
+      await api.db.orm.public.WorkoutProgram.where({userId}).deleteAndCount();
+      await api.db.orm.public.User.where({id: userId}).deleteFirst();
     }
-    await api.prisma.exercise.deleteMany({ where: { id: { in: machineIds } } }); await api.prisma.$disconnect();
+    await api.db.orm.public.Exercise.where(r=>r.id.in(machineIds)).deleteAndCount(); await api.db.close();
   });
   it("creates an owned named plan without changing Default or its selected days", async () => {
     const result = await post("/api/settings/workouts").send({ name: "Upper", exercises: [entry(machineIds[1], 4)] });
@@ -64,10 +84,10 @@ describe.skipIf(!process.env.DATABASE_URL)("named workout plans and schedule", (
     expect(logged.status).toBe(201);
   });
   it("edits ordered exercises for future sessions without altering an active workout or its sets", async () => {
-    const before = await api.prisma.workoutSession.findUniqueOrThrow({ where: { id: sessionId }, include: { exercises: { include: { sets: true } } } });
+    const before = await api.db.orm.public.WorkoutSession.where({id: sessionId}).include("exercises",q=>q.include("sets")).firstOrThrow();
     const edit = await patch(`/api/settings/workouts/${planId}`).send({ name: "Upper revised", exercises: [entry(machineIds[0], 2), entry(machineIds[1], 5)] });
     expect(edit.status).toBe(200);
-    const after = await api.prisma.workoutSession.findUniqueOrThrow({ where: { id: sessionId }, include: { exercises: { include: { sets: true } } } });
+    const after = await api.db.orm.public.WorkoutSession.where({id: sessionId}).include("exercises",q=>q.include("sets")).firstOrThrow();
     expect(after).toEqual(before);
     expect((await post(`/api/workouts/${sessionId}/finish`).send({})).status).toBe(200);
     const next = await post("/api/workouts/start").send({ templateId: planId, clientMutationId: crypto.randomUUID() });

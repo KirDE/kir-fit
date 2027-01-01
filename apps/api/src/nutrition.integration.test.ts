@@ -1,3 +1,4 @@
+import { BigNumber } from "@prisma/orm-postgres/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
 import request from "supertest";
@@ -25,19 +26,11 @@ describe.skipIf(!hasDatabase)("nutrition API", () => {
     process.env.NUTRITION_PRIVATE_DIR = `/tmp/kir-fit-nutrition-test-${suffix}`;
     api = await import("./server.js");
     const [first, second] = await Promise.all([
-      api.prisma.user.create({
-        data: {
-          username: `nutrition-a-${suffix}`,
-          displayName: "Nutrition A",
-          startingWeightKg: 100,
-        },
-      }),
-      api.prisma.user.create({
-        data: {
-          username: `nutrition-b-${suffix}`,
-          displayName: "Nutrition B",
-        },
-      }),
+      api.db.orm.public.User.create({username: `nutrition-a-${suffix}`,
+displayName: "Nutrition A",
+startingWeightKg: new BigNumber(100)}),
+      api.db.orm.public.User.create({username: `nutrition-b-${suffix}`,
+displayName: "Nutrition B"}),
     ]);
     firstUserId = first.id;
     secondUserId = second.id;
@@ -47,13 +40,9 @@ describe.skipIf(!hasDatabase)("nutrition API", () => {
 
   afterAll(async () => {
     if (!api) return;
-    await api.prisma.bodyWeightEntry.deleteMany({
-      where: { userId: { in: [firstUserId, secondUserId].filter(Boolean) } },
-    });
-    await api.prisma.user.deleteMany({
-      where: { id: { in: [firstUserId, secondUserId].filter(Boolean) } },
-    });
-    await api.prisma.$disconnect();
+    await api.db.orm.public.BodyWeightEntry.where(r=>r.userId.in([firstUserId, secondUserId].filter(Boolean))).deleteAndCount();
+    await api.db.orm.public.User.where(r=>r.id.in([firstUserId, secondUserId].filter(Boolean))).deleteAndCount();
+    await api.db.close();
   });
 
   it("persists profile settings and returns the transparent formula", async () => {
@@ -90,13 +79,9 @@ describe.skipIf(!hasDatabase)("nutrition API", () => {
     expect(manual.status).toBe(200);
     expect(manual.body.calculation.targetGrams).toBe(145);
 
-    await api.prisma.bodyWeightEntry.create({
-      data: {
-        userId: firstUserId,
-        date: new Date("2026-09-03T12:00:00.000Z"),
-        weight: 75,
-      },
-    });
+    await api.db.orm.public.BodyWeightEntry.create({userId: firstUserId,
+date: new Date("2026-09-03T12:00:00.000Z"),
+weight: new BigNumber(75)});
     const afterWeight = await request(api.app)
       .get("/api/settings/nutrition")
       .set("Authorization", `Bearer ${firstToken}`);
@@ -415,6 +400,6 @@ describe.skipIf(!hasDatabase)("nutrition API", () => {
       .delete(`/api/nutrition/entries/${entryId}`)
       .set("Authorization", `Bearer ${firstToken}`);
     expect(removed.status).toBe(204);
-    expect(await api.prisma.nutritionItem.count({ where: { entryId } })).toBe(0);
+    expect(await api.db.orm.public.NutritionItem.where({entryId}).aggregate(a=>({total:a.count()})).then(r=>r.total)).toBe(0);
   });
 });

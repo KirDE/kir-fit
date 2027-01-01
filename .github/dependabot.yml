@@ -9,8 +9,7 @@ updates:
       prisma:
         patterns:
           - "prisma"
-          - "@prisma/client"
-          - "@prisma/adapter-pg"
+          - "@prisma/orm-*"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

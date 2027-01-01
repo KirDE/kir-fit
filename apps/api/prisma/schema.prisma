@@ -1,322 +1,337 @@
-generator client {
-  provider = "prisma-client-js"
-}
-
-datasource db {
-  provider = "postgresql"
+// use prisma-8
+capabilities {
+  +postgres15
+  +postgresDriver
 }
 
 model User {
-  id                       String            @id @default(cuid())
-  username                 String            @unique
+  id                       String                           @id(map: "User_pkey") @onCreate(cuid(2))
+  username                 String                           @unique(map: "User_username_key")
   passwordHash             String?
-  email                    String?           @unique
-  googleSub                String?           @unique
   displayName              String
   heightCm                 Int?
-  startingWeightKg         Decimal?          @db.Decimal(6, 2)
-  goalWeightKg             Decimal?          @db.Decimal(6, 2)
-  proteinTargetMode        String            @default("automatic")
+  startingWeightKg         Decimal(precision: 6, scale: 2)?
+  createdAt                DateTime(storage: timestamp)     @default(now())
+  email                    String?
+  googleSub                String?
+  goalWeightKg             Decimal(precision: 6, scale: 2)?
+  proteinTargetMode        String                           @default("automatic")
   manualProteinTargetGrams Int?
-  createdAt                DateTime          @default(now())
-  programs                 WorkoutProgram[]
-  sessions                 WorkoutSession[]
+  authenticators           Authenticator[]
   bodyWeights              BodyWeightEntry[]
   machines                 Machine[]
-  authenticators           Authenticator[]
   nutritionEntries         NutritionEntry[]
-}
+  programs                 WorkoutProgram[]
+  sessions                 WorkoutSession[]
 
-model Exercise {
-  id                 String                    @id
-  nameEn             String
-  nameDe             String
-  nameRu             String?
-  description        String
-  descriptionDe      String?
-  descriptionRu      String?
-  instructions       String
-  instructionsDe     String?
-  instructionsRu     String?
-  targetMuscles      String[]
-  equipmentType      String
-  exerciseType       String
-  defaultSets        Int
-  minReps            Int
-  maxReps            Int
-  defaultRestSeconds Int
-  defaultIncrement   Decimal                   @db.Decimal(6, 2)
-  userNotes          String?
-  archived           Boolean                   @default(false)
-  images             ExerciseImage[]
-  templateExercises  WorkoutTemplateExercise[]
-  workoutExercises   WorkoutExercise[]
-  machines           Machine[]
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
-}
-
-model ExerciseImage {
-  id         String   @id @default(cuid())
-  exerciseId String
-  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
-  path       String
-  caption    String?
-  sortOrder  Int      @default(0)
-  isPrimary  Boolean  @default(false)
-}
-
-model WorkoutProgram {
-  id                String            @id @default(cuid())
-  userId            String
-  user              User              @relation(fields: [userId], references: [id])
-  name              String
-  active            Boolean           @default(false)
-  preferredWeekdays Int[]
-  templates         WorkoutTemplate[]
-  dayAssignments    WorkoutDayAssignment[]
-  createdAt         DateTime          @default(now())
-}
-
-model WorkoutTemplate {
-  id        String                    @id @default(cuid())
-  programId String
-  program   WorkoutProgram            @relation(fields: [programId], references: [id], onDelete: Cascade)
-  name      String
-  orderChangedAt DateTime?
-  exercises WorkoutTemplateExercise[]
-  sessions  WorkoutSession[]
-  dayAssignments WorkoutDayAssignment[]
-}
-
-model WorkoutDayAssignment {
-  programId String
-  program WorkoutProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
-  weekday Int
-  templateId String
-  template WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
-
-  @@id([programId, weekday])
-}
-
-model WorkoutTemplateExercise {
-  id              String          @id @default(cuid())
-  templateId      String
-  template        WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  exerciseId      String
-  exercise        Exercise        @relation(fields: [exerciseId], references: [id])
-  sortOrder       Int
-  sets            Int
-  minReps         Int
-  maxReps         Int
-  restSeconds     Int
-  increment       Decimal         @db.Decimal(6, 2)
-  measurementUnit String          @default("kg")
-  customName      String?
-  notes           String?
-  lastWeight      Decimal?        @db.Decimal(6, 2)
-  lastReps        Int?
-  lastRir         Int?
-
-  @@unique([templateId, exerciseId])
-}
-
-model Machine {
-  id               String            @id @default(cuid())
-  userId           String
-  user             User              @relation(fields: [userId], references: [id])
-  exerciseId       String
-  exercise         Exercise          @relation(fields: [exerciseId], references: [id])
-  name             String
-  gym              String?
-  manufacturer     String?
-  model            String?
-  machineNumber    String?
-  availableWeights Decimal[]
-  weightIncrement  Decimal?          @db.Decimal(6, 2)
-  seatSetting      String?
-  backrestSetting  String?
-  notes            String?
-  images           String[]
-  archived         Boolean           @default(false)
-  workoutExercises WorkoutExercise[]
-}
-
-model WorkoutSession {
-  id               String            @id @default(cuid())
-  userId           String
-  user             User              @relation(fields: [userId], references: [id])
-  templateId       String
-  template         WorkoutTemplate   @relation(fields: [templateId], references: [id])
-  startedAt        DateTime          @default(now())
-  finishedAt       DateTime?
-  notes            String?
-  status           String            @default("active")
-  clientMutationId String            @unique
-  exercises        WorkoutExercise[]
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-}
-
-model WorkoutExercise {
-  id                      String         @id @default(cuid())
-  sessionId               String
-  session                 WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  exerciseId              String
-  exercise                Exercise       @relation(fields: [exerciseId], references: [id])
-  machineId               String?
-  machine                 Machine?       @relation(fields: [machineId], references: [id])
-  sortOrder               Int
-  plannedSets             Int
-  minReps                 Int
-  maxReps                 Int
-  restSeconds             Int
-  increment               Decimal        @default(2.5) @db.Decimal(6, 2)
-  measurementUnit         String         @default("kg")
-  customName              String?
-  notes                   String?
-  lastWeight              Decimal?       @db.Decimal(6, 2)
-  lastReps                Int?
-  lastRir                 Int?
-  exerciseNameSnapshot    String
-  machineSettingsSnapshot Json?
-  sets                    WorkoutSet[]
-}
-
-model WorkoutSet {
-  id                String          @id @default(cuid())
-  workoutExerciseId String
-  workoutExercise   WorkoutExercise @relation(fields: [workoutExerciseId], references: [id], onDelete: Cascade)
-  setNumber         Int
-  weight            Decimal         @db.Decimal(6, 2)
-  reps              Int
-  rir               Int?
-  completedAt       DateTime        @default(now())
-  clientMutationId  String          @unique
-
-  @@unique([workoutExerciseId, setNumber])
-}
-
-model BodyWeightEntry {
-  id     String   @id @default(cuid())
-  userId String
-  user   User     @relation(fields: [userId], references: [id])
-  date   DateTime
-  weight Decimal  @db.Decimal(6, 2)
-  notes  String?
-
-  @@unique([userId, date])
-}
-
-model NutritionEntry {
-  id               String             @id @default(cuid())
-  userId           String
-  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  occurredAt       DateTime
-  mealType         String?
-  title            String?
-  consumedPercent  Decimal            @default(100) @db.Decimal(5, 2)
-  fullCalories     Decimal            @db.Decimal(10, 2)
-  fullProteinGrams Decimal            @db.Decimal(10, 2)
-  fullFatGrams     Decimal            @db.Decimal(10, 2)
-  fullCarbsGrams   Decimal            @db.Decimal(10, 2)
-  fullFiberGrams   Decimal            @db.Decimal(10, 2)
-  calories         Decimal            @db.Decimal(10, 2)
-  proteinGrams     Decimal            @db.Decimal(10, 2)
-  fatGrams         Decimal            @db.Decimal(10, 2)
-  carbsGrams       Decimal            @db.Decimal(10, 2)
-  fiberGrams       Decimal            @db.Decimal(10, 2)
-  items            NutritionItem[]
-  photo            NutritionPhoto?
-  analysis         NutritionAnalysis?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-
-  @@index([userId, occurredAt])
-}
-
-model NutritionItem {
-  id           String         @id @default(cuid())
-  entryId      String
-  entry        NutritionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  name         String
-  amountGrams  Decimal?       @db.Decimal(10, 2)
-  calories     Decimal        @db.Decimal(10, 2)
-  proteinGrams Decimal        @db.Decimal(10, 2)
-  fatGrams     Decimal        @db.Decimal(10, 2)
-  carbsGrams   Decimal        @db.Decimal(10, 2)
-  fiberGrams   Decimal        @db.Decimal(10, 2)
-  sortOrder    Int            @default(0)
-  createdAt    DateTime       @default(now())
-
-  @@index([entryId, sortOrder])
-}
-
-model NutritionPhoto {
-  id                  String         @id @default(cuid())
-  entryId             String         @unique
-  entry               NutritionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  storageKey          String         @unique
-  thumbnailStorageKey String?
-  mimeType            String
-  sizeBytes           Int
-  width               Int?
-  height              Int?
-  sha256              String?
-  originalDeletedAt   DateTime?
-  createdAt           DateTime       @default(now())
-}
-
-model NutritionAnalysis {
-  id             String                   @id @default(cuid())
-  entryId        String                   @unique
-  entry          NutritionEntry           @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  state          String                   @default("draft")
-  provider       String?
-  model          String?
-  schemaVersion  String?
-  assumptions    Json?
-  uncertainty    Json?
-  analyzedAt     DateTime?
-  clarifications NutritionClarification[]
-  createdAt      DateTime                 @default(now())
-  updatedAt      DateTime                 @updatedAt
-}
-
-model NutritionClarification {
-  id          String            @id @default(cuid())
-  analysisId  String
-  analysis    NutritionAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
-  questionKey String
-  question    String
-  options     Json?
-  answer      String?
-  required    Boolean           @default(true)
-  answeredAt  DateTime?
-  createdAt   DateTime          @default(now())
-
-  @@index([analysisId])
+  @@index([email], map: "User_email_key", unique: true)
+  @@index([googleSub], map: "User_googleSub_key", unique: true)
+  @@check(expression: sql`((("goalWeightKg" IS NULL) OR (("goalWeightKg" >= (30)::numeric) AND ("goalWeightKg" <= (500)::numeric))) AND (("manualProteinTargetGrams" IS NULL) OR (("manualProteinTargetGrams" >= 20) AND ("manualProteinTargetGrams" <= 400))))`, map: "User_nutrition_values_check")
+  @@check(expression: sql`("proteinTargetMode" = ANY (ARRAY['automatic'::text, 'manual'::text]))`, map: "User_proteinTargetMode_check")
 }
 
 model Authenticator {
-  id                   String  @id @default(cuid())
-  credentialID         String  @unique
+  id                   String  @id(map: "Authenticator_pkey") @onCreate(cuid(2))
+  credentialID         String
   credentialPublicKey  Bytes
   counter              BigInt
   credentialDeviceType String
   credentialBackedUp   Boolean
   transports           String?
   userId               String
-  user                 User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                 User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "Authenticator_userId_fkey", index: false)
+
+  @@index([credentialID], map: "Authenticator_credentialID_key", unique: true)
+}
+
+model BodyWeightEntry {
+  id     String                          @id(map: "BodyWeightEntry_pkey") @onCreate(cuid(2))
+  userId String
+  date   DateTime(storage: timestamp)
+  weight Decimal(precision: 6, scale: 2)
+  notes  String?
+  user   User                            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "BodyWeightEntry_userId_fkey", index: "BodyWeightEntry_userId_date_key")
+
+  @@unique([userId, date], map: "BodyWeightEntry_userId_date_key")
+}
+
+model Exercise {
+  id                 String                          @id(map: "Exercise_pkey")
+  nameEn             String
+  nameDe             String
+  nameRu             String?
+  description        String
+  instructions       String
+  targetMuscles      String?[]
+  equipmentType      String
+  exerciseType       String
+  defaultSets        Int
+  minReps            Int
+  maxReps            Int
+  defaultRestSeconds Int
+  defaultIncrement   Decimal(precision: 6, scale: 2)
+  userNotes          String?
+  archived           Boolean                         @default(false)
+  createdAt          DateTime(storage: timestamp)    @default(now())
+  updatedAt          DateTime(storage: timestamp)    @onCreate(now()) @onUpdate(now())
+  descriptionDe      String?
+  instructionsDe     String?
+  descriptionRu      String?
+  instructionsRu     String?
+  images             ExerciseImage[]
+  machines           Machine[]
+  workoutExercises   WorkoutExercise[]
+  templateExercises  WorkoutTemplateExercise[]
+}
+
+model ExerciseImage {
+  id         String   @id(map: "ExerciseImage_pkey") @onCreate(cuid(2))
+  exerciseId String
+  path       String
+  caption    String?
+  sortOrder  Int      @default(0)
+  isPrimary  Boolean  @default(false)
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "ExerciseImage_exerciseId_fkey", index: false)
+}
+
+model Machine {
+  id               String                               @id(map: "Machine_pkey") @onCreate(cuid(2))
+  userId           String
+  exerciseId       String
+  name             String
+  gym              String?
+  manufacturer     String?
+  model            String?
+  machineNumber    String?
+  availableWeights Decimal(precision: 65, scale: 30)?[]
+  weightIncrement  Decimal(precision: 6, scale: 2)?
+  seatSetting      String?
+  backrestSetting  String?
+  notes            String?
+  images           String?[]
+  archived         Boolean                              @default(false)
+  workoutExercises WorkoutExercise[]
+  exercise         Exercise                             @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "Machine_exerciseId_fkey", index: false)
+  user             User                                 @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "Machine_userId_fkey", index: false)
+}
+
+model NutritionEntry {
+  id               String                           @id(map: "NutritionEntry_pkey") @onCreate(cuid(2))
+  userId           String
+  occurredAt       DateTime(storage: timestamp)
+  mealType         String?
+  title            String?
+  consumedPercent  Decimal(precision: 5, scale: 2)  @default(100)
+  fullCalories     Decimal(precision: 10, scale: 2)
+  fullProteinGrams Decimal(precision: 10, scale: 2)
+  fullFatGrams     Decimal(precision: 10, scale: 2)
+  fullCarbsGrams   Decimal(precision: 10, scale: 2)
+  fullFiberGrams   Decimal(precision: 10, scale: 2)
+  calories         Decimal(precision: 10, scale: 2)
+  proteinGrams     Decimal(precision: 10, scale: 2)
+  fatGrams         Decimal(precision: 10, scale: 2)
+  carbsGrams       Decimal(precision: 10, scale: 2)
+  fiberGrams       Decimal(precision: 10, scale: 2)
+  createdAt        DateTime(storage: timestamp)     @default(now())
+  updatedAt        DateTime(storage: timestamp)     @onCreate(now()) @onUpdate(now())
+  analysis         NutritionAnalysis?
+  items            NutritionItem[]
+  photo            NutritionPhoto?
+  user             User                             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "NutritionEntry_userId_fkey", index: "NutritionEntry_userId_occurredAt_idx")
+
+  @@index([userId, occurredAt], map: "NutritionEntry_userId_occurredAt_idx")
+  @@check(expression: sql`(("fullCalories" >= (0)::numeric) AND ("fullProteinGrams" >= (0)::numeric) AND ("fullFatGrams" >= (0)::numeric) AND ("fullCarbsGrams" >= (0)::numeric) AND ("fullFiberGrams" >= (0)::numeric) AND (calories >= (0)::numeric) AND ("proteinGrams" >= (0)::numeric) AND ("fatGrams" >= (0)::numeric) AND ("carbsGrams" >= (0)::numeric) AND ("fiberGrams" >= (0)::numeric))`, map: "NutritionEntry_nutrients_check")
+  @@check(expression: sql`(("consumedPercent" >= (0)::numeric) AND ("consumedPercent" <= (100)::numeric))`, map: "NutritionEntry_percent_check")
+}
+
+model NutritionAnalysis {
+  id             String                        @id(map: "NutritionAnalysis_pkey") @onCreate(cuid(2))
+  entryId        String
+  state          String                        @default("draft")
+  provider       String?
+  model          String?
+  schemaVersion  String?
+  assumptions    Json(storage: jsonb)?
+  uncertainty    Json(storage: jsonb)?
+  analyzedAt     DateTime(storage: timestamp)?
+  createdAt      DateTime(storage: timestamp)  @default(now())
+  updatedAt      DateTime(storage: timestamp)  @onCreate(now()) @onUpdate(now())
+  clarifications NutritionClarification[]
+  entry          NutritionEntry                @relation(fields: [entryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "NutritionAnalysis_entryId_fkey")
+
+  @@index([entryId], map: "NutritionAnalysis_entryId_key", unique: true)
+}
+
+model NutritionClarification {
+  id          String                        @id(map: "NutritionClarification_pkey") @onCreate(cuid(2))
+  analysisId  String
+  questionKey String
+  question    String
+  options     Json(storage: jsonb)?
+  answer      String?
+  required    Boolean                       @default(true)
+  answeredAt  DateTime(storage: timestamp)?
+  createdAt   DateTime(storage: timestamp)  @default(now())
+  analysis    NutritionAnalysis             @relation(fields: [analysisId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "NutritionClarification_analysisId_fkey")
+
+  @@index([analysisId], map: "NutritionClarification_analysisId_idx")
+}
+
+model NutritionItem {
+  id           String                            @id(map: "NutritionItem_pkey") @onCreate(cuid(2))
+  entryId      String
+  name         String
+  amountGrams  Decimal(precision: 10, scale: 2)?
+  calories     Decimal(precision: 10, scale: 2)
+  proteinGrams Decimal(precision: 10, scale: 2)
+  fatGrams     Decimal(precision: 10, scale: 2)
+  carbsGrams   Decimal(precision: 10, scale: 2)
+  fiberGrams   Decimal(precision: 10, scale: 2)
+  sortOrder    Int                               @default(0)
+  createdAt    DateTime(storage: timestamp)      @default(now())
+  entry        NutritionEntry                    @relation(fields: [entryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "NutritionItem_entryId_fkey", index: "NutritionItem_entryId_sortOrder_idx")
+
+  @@index([entryId, sortOrder], map: "NutritionItem_entryId_sortOrder_idx")
+  @@check(expression: sql`((("amountGrams" IS NULL) OR ("amountGrams" >= (0)::numeric)) AND (calories >= (0)::numeric) AND ("proteinGrams" >= (0)::numeric) AND ("fatGrams" >= (0)::numeric) AND ("carbsGrams" >= (0)::numeric) AND ("fiberGrams" >= (0)::numeric))`, map: "NutritionItem_values_check")
+}
+
+model NutritionPhoto {
+  id                  String                        @id(map: "NutritionPhoto_pkey") @onCreate(cuid(2))
+  entryId             String
+  storageKey          String
+  thumbnailStorageKey String?
+  mimeType            String
+  sizeBytes           Int
+  width               Int?
+  height              Int?
+  sha256              String?
+  originalDeletedAt   DateTime(storage: timestamp)?
+  createdAt           DateTime(storage: timestamp)  @default(now())
+  entry               NutritionEntry                @relation(fields: [entryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "NutritionPhoto_entryId_fkey")
+
+  @@index([entryId], map: "NutritionPhoto_entryId_key", unique: true)
+  @@index([storageKey], map: "NutritionPhoto_storageKey_key", unique: true)
+  @@check(expression: sql`("sizeBytes" >= 0)`, map: "NutritionPhoto_size_check")
 }
 
 model PasskeyChallenge {
-  id         String   @id @default(cuid())
+  id         String                       @id(map: "PasskeyChallenge_pkey") @onCreate(cuid(2))
   challenge  String
   purpose    String
   userHandle String?
-  createdAt  DateTime @default(now())
-  expiresAt  DateTime
+  createdAt  DateTime(storage: timestamp) @default(now())
+  expiresAt  DateTime(storage: timestamp)
 
-  @@index([expiresAt])
+  @@index([expiresAt], map: "PasskeyChallenge_expiresAt_idx")
+}
+
+model WorkoutProgram {
+  id                String                       @id(map: "WorkoutProgram_pkey") @onCreate(cuid(2))
+  userId            String
+  name              String
+  active            Boolean                      @default(false)
+  preferredWeekdays Int?[]
+  createdAt         DateTime(storage: timestamp) @default(now())
+  dayAssignments    WorkoutDayAssignment[]
+  templates         WorkoutTemplate[]
+  user              User                         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutProgram_userId_fkey", index: false)
+}
+
+model WorkoutTemplate {
+  id             String                        @id(map: "WorkoutTemplate_pkey") @onCreate(cuid(2))
+  programId      String
+  name           String
+  orderChangedAt DateTime(storage: timestamp)?
+  dayAssignments WorkoutDayAssignment[]
+  sessions       WorkoutSession[]
+  exercises      WorkoutTemplateExercise[]
+  program        WorkoutProgram                @relation(fields: [programId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "WorkoutTemplate_programId_fkey", index: false)
+}
+
+model WorkoutDayAssignment {
+  programId  String
+  weekday    Int
+  templateId String
+  program    WorkoutProgram  @relation(fields: [programId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "WorkoutDayAssignment_programId_fkey", index: "WorkoutDayAssignment_pkey")
+  template   WorkoutTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutDayAssignment_templateId_fkey", index: false)
+
+  @@id([programId, weekday], map: "WorkoutDayAssignment_pkey")
+  @@check(expression: sql`((weekday >= 0) AND (weekday <= 6))`, map: "WorkoutDayAssignment_weekday_check")
+}
+
+model WorkoutSession {
+  id               String                        @id(map: "WorkoutSession_pkey") @onCreate(cuid(2))
+  userId           String
+  templateId       String
+  startedAt        DateTime(storage: timestamp)  @default(now())
+  finishedAt       DateTime(storage: timestamp)?
+  notes            String?
+  status           String                        @default("active")
+  clientMutationId String                        @unique(map: "WorkoutSession_clientMutationId_key")
+  createdAt        DateTime(storage: timestamp)  @default(now())
+  updatedAt        DateTime(storage: timestamp)  @onCreate(now()) @onUpdate(now())
+  exercises        WorkoutExercise[]
+  template         WorkoutTemplate               @relation(fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutSession_templateId_fkey", index: false)
+  user             User                          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutSession_userId_fkey", index: false)
+}
+
+model WorkoutExercise {
+  id                      String                           @id(map: "WorkoutExercise_pkey") @onCreate(cuid(2))
+  sessionId               String
+  exerciseId              String
+  machineId               String?
+  sortOrder               Int
+  plannedSets             Int
+  minReps                 Int
+  maxReps                 Int
+  restSeconds             Int
+  exerciseNameSnapshot    String
+  machineSettingsSnapshot Json(storage: jsonb)?
+  measurementUnit         String                           @default("kg")
+  customName              String?
+  lastWeight              Decimal(precision: 6, scale: 2)?
+  lastReps                Int?
+  lastRir                 Int?
+  increment               Decimal(precision: 6, scale: 2)  @default(2.5)
+  notes                   String?
+  sets                    WorkoutSet[]
+  exercise                Exercise                         @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutExercise_exerciseId_fkey", index: false)
+  machine                 Machine?                         @relation(fields: [machineId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "WorkoutExercise_machineId_fkey", index: false)
+  session                 WorkoutSession                   @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "WorkoutExercise_sessionId_fkey", index: false)
+}
+
+model WorkoutSet {
+  id                String                          @id(map: "WorkoutSet_pkey") @onCreate(cuid(2))
+  workoutExerciseId String
+  setNumber         Int
+  weight            Decimal(precision: 6, scale: 2)
+  reps              Int
+  rir               Int?
+  completedAt       DateTime(storage: timestamp)    @default(now())
+  clientMutationId  String                          @unique(map: "WorkoutSet_clientMutationId_key")
+  workoutExercise   WorkoutExercise                 @relation(fields: [workoutExerciseId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "WorkoutSet_workoutExerciseId_fkey", index: "WorkoutSet_workoutExerciseId_setNumber_key")
+
+  @@unique([workoutExerciseId, setNumber], map: "WorkoutSet_workoutExerciseId_setNumber_key")
+}
+
+model WorkoutTemplateExercise {
+  id              String                           @id(map: "WorkoutTemplateExercise_pkey") @onCreate(cuid(2))
+  templateId      String
+  exerciseId      String
+  sortOrder       Int
+  sets            Int
+  minReps         Int
+  maxReps         Int
+  restSeconds     Int
+  increment       Decimal(precision: 6, scale: 2)
+  measurementUnit String                           @default("kg")
+  customName      String?
+  lastWeight      Decimal(precision: 6, scale: 2)?
+  lastReps        Int?
+  lastRir         Int?
+  notes           String?
+  exercise        Exercise                         @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "WorkoutTemplateExercise_exerciseId_fkey", index: false)
+  template        WorkoutTemplate                  @relation(fields: [templateId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "WorkoutTemplateExercise_templateId_fkey", index: "WorkoutTemplateExercise_templateId_exerciseId_key")
+
+  @@unique([templateId, exerciseId], map: "WorkoutTemplateExercise_templateId_exerciseId_key")
 }

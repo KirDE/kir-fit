@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
 import type { Request, Response } from "express";
-import { Prisma } from "@prisma/client";
+import { BigNumber } from "@prisma/orm-postgres/runtime";
 
-const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }));
+const { history } = vi.hoisted(() => ({
+  history: {
+    where: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(),
+    select: vi.fn().mockReturnThis(), include: vi.fn().mockReturnThis(), all: vi.fn(),
+  },
+}));
 vi.mock("./database.js", () => ({
-  prisma: { workoutSession: { findMany }, $disconnect: vi.fn() },
+  db: { orm: { public: { WorkoutSession: history } }, close: vi.fn() },
 }));
 
 describe("workout history export", () => {
@@ -23,13 +28,13 @@ describe("workout history export", () => {
   it("requests every completed workout for the signed-in user and exports only history data", async () => {
     const startedAt = new Date("2026-12-01T10:00:00Z");
     const finishedAt = new Date("2026-12-01T10:30:00Z");
-    findMany.mockResolvedValue(Array.from({ length: 101 }, (_, index) => ({
+    history.all.mockResolvedValue(Array.from({ length: 101 }, (_, index) => ({
       id: String(index), startedAt, finishedAt, template: { name: "Upper body" },
       exercises: [{
         exercise: { id: "press", nameEn: "Chest Press", nameDe: "Brustpresse" },
         measurementUnit: "kg", customName: "Gym A",
         sets: [{
-          setNumber: 1, weight: new Prisma.Decimal("22.50"), reps: 8, rir: 0,
+          setNumber: 1, weight: new BigNumber("22.50"), reps: 8, rir: 0,
           completedAt: finishedAt, clientMutationId: "internal",
         }],
       }],
@@ -40,9 +45,8 @@ describe("workout history export", () => {
     const route = api.app.router.stack.find((layer: any) => layer.route?.path === "/api/history/export")!.route!;
     for (const layer of route.stack) await layer.handle(req as Request, res as unknown as Response, next);
     expect(next).toHaveBeenCalledExactlyOnceWith();
-    const [query] = findMany.mock.calls[0];
-    expect(query.where).toEqual({ userId: "owner", status: "completed" });
-    expect(query.take).toBeUndefined();
+    expect(history.where).toHaveBeenCalledWith({ userId: "owner", status: "completed" });
+    expect(history.all).toHaveBeenCalledOnce();
     const rows = JSON.parse(JSON.stringify(res.json.mock.calls[0][0]));
     expect(rows).toHaveLength(101);
     expect(rows[100]).toEqual({

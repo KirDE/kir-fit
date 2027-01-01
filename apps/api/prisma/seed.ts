@@ -1,5 +1,6 @@
-import { Prisma } from "@prisma/client";
-import { prisma } from "../src/database.js";
+import { BigNumber } from "@prisma/orm-postgres/runtime";
+import { required } from "../src/queries.js";
+import { db } from "../src/database.js";
 import bcrypt from "bcryptjs";
 import catalog from "./exercise-catalog.json" with { type: "json" };
 import { catalogImage } from "./catalog.js";
@@ -208,14 +209,14 @@ async function main() {
   const password = process.env.APP_PASSWORD;
   if (!password || password.length < 12)
     throw new Error("APP_PASSWORD must contain at least 12 characters");
-  const user = await prisma.user.upsert({
-    where: { username },
-    update: {},
+  const user = await db.orm.public.User.upsert({
+    conflictOn: ["username"],
     create: {
       username,
       passwordHash: await bcrypt.hash(password, 12),
       displayName: "Kirill",
     },
+    update: {},
   });
   for (let i = 0; i < exercises.length; i++) {
     const [
@@ -253,89 +254,107 @@ async function main() {
       minReps,
       maxReps,
       defaultRestSeconds,
-      defaultIncrement: new Prisma.Decimal(defaultIncrement),
+      defaultIncrement: new BigNumber(defaultIncrement),
     };
-    await prisma.exercise.upsert({
-      where: { id },
-      update: data,
+    await db.orm.public.Exercise.upsert({
       create: { id, ...data },
+      update: data,
     });
-    const image = await prisma.exerciseImage.findFirst({
-      where: { exerciseId: id, isPrimary: true },
-    });
+    const image = await db.orm.public.ExerciseImage.where({
+      exerciseId: id,
+      isPrimary: true,
+    }).first();
     if (image)
-      await prisma.exerciseImage.update({
-        where: { id: image.id },
-        data: {
+      await required(
+        db.orm.public.ExerciseImage.where({ id: image.id }).updateFirst({
           ...catalogImage(id, nameEn),
-        },
-      });
+        }),
+      );
     else
-      await prisma.exerciseImage.create({
-        data: {
-          exerciseId: id,
-          ...catalogImage(id, nameEn),
-          sortOrder: 0,
-          isPrimary: true,
-        },
+      await db.orm.public.ExerciseImage.create({
+        exerciseId: id,
+        ...catalogImage(id, nameEn),
+        sortOrder: 0,
+        isPrimary: true,
       });
   }
   // Catalogue additions are opt-in only; never insert them into templates.
   for (const entry of catalog.optionalExercises) {
     const imageData = catalogImage(entry.id, entry.nameEn);
-    const data = { ...entry, defaultIncrement: new Prisma.Decimal(entry.defaultIncrement) };
-    await prisma.exercise.upsert({ where: { id: entry.id }, update: data, create: data });
-    const image = await prisma.exerciseImage.findFirst({ where: { exerciseId: entry.id, isPrimary: true } });
-    if (image) await prisma.exerciseImage.update({ where: { id: image.id }, data: imageData });
-    else await prisma.exerciseImage.create({ data: { exerciseId: entry.id, ...imageData, sortOrder: 0, isPrimary: true } });
+    const data = {
+      ...entry,
+      defaultIncrement: new BigNumber(entry.defaultIncrement),
+    };
+    await db.orm.public.Exercise.upsert({ create: data, update: data });
+    const image = await db.orm.public.ExerciseImage.where({
+      exerciseId: entry.id,
+      isPrimary: true,
+    }).first();
+    if (image)
+      await required(
+        db.orm.public.ExerciseImage.where({ id: image.id }).updateFirst(
+          imageData,
+        ),
+      );
+    else
+      await db.orm.public.ExerciseImage.create({
+        exerciseId: entry.id,
+        ...imageData,
+        sortOrder: 0,
+        isPrimary: true,
+      });
   }
-  let program = await prisma.workoutProgram.findFirst({
-    where: { userId: user.id, name: "Full Body 3× weekly" },
-  });
+  let program = await db.orm.public.WorkoutProgram.where({
+    userId: user.id,
+    name: "Full Body 3× weekly",
+  }).first();
   if (!program)
-    program = await prisma.workoutProgram.create({
-      data: {
-        userId: user.id,
-        name: "Full Body 3× weekly",
-        active: true,
-        preferredWeekdays: [3, 5, 0],
-      },
+    program = await db.orm.public.WorkoutProgram.create({
+      userId: user.id,
+      name: "Full Body 3× weekly",
+      active: true,
+      preferredWeekdays: [3, 5, 0],
     });
-  let template = await prisma.workoutTemplate.findFirst({
-    where: { programId: program.id },
-    orderBy: { id: "asc" },
-  });
+  let template = await db.orm.public.WorkoutTemplate.where({
+    programId: program.id,
+  })
+    .orderBy((r) => r.id.asc())
+    .first();
   const newTemplate = !template;
   if (!template)
-    template = await prisma.workoutTemplate.create({
-      data: { programId: program.id, name: "Default" },
+    template = await db.orm.public.WorkoutTemplate.create({
+      programId: program.id,
+      name: "Default",
     });
-  if (newTemplate) for (let i = 0; i < exercises.length; i++) {
-    const [exerciseId, , , , , , , , , sets, minReps, maxReps, rest, inc] =
-      exercises[i];
-    await prisma.workoutTemplateExercise.upsert({
-      where: { templateId_exerciseId: { templateId: template.id, exerciseId } },
-      update: {},
-      create: {
-        templateId: template.id,
-        exerciseId,
-        sortOrder: i + 1,
-        sets,
-        minReps,
-        maxReps,
-        restSeconds: rest,
-        increment: new Prisma.Decimal(inc),
-      },
-    });
-  }
-  if (newTemplate) await prisma.workoutDayAssignment.createMany({
-    data: program.preferredWeekdays.map((weekday) => ({ programId: program.id, weekday, templateId: template!.id })),
-    skipDuplicates: true,
-  });
-  // Remove the former demo value. Real measurements must only be created by
-  // the user; deployments and seeds must never invent health data.
-  await prisma.bodyWeightEntry.deleteMany({
-    where: { userId: user.id, notes: "Initial entry" },
-  });
+  if (newTemplate)
+    for (let i = 0; i < exercises.length; i++) {
+      const [exerciseId, , , , , , , , , sets, minReps, maxReps, rest, inc] =
+        exercises[i];
+      await db.orm.public.WorkoutTemplateExercise.upsert({
+        conflictOn: ["templateId", "exerciseId"],
+        create: {
+          templateId: template.id,
+          exerciseId,
+          sortOrder: i + 1,
+          sets,
+          minReps,
+          maxReps,
+          restSeconds: rest,
+          increment: new BigNumber(inc),
+        },
+        update: {},
+      });
+    }
+  if (newTemplate)
+    await db.orm.public.WorkoutDayAssignment.createAll(
+      program.preferredWeekdays
+        .filter((day) => day !== null)
+        .map((weekday) => ({
+          programId: program.id,
+          weekday,
+          templateId: template!.id,
+        })),
+      { onConflict: "skip" },
+    );
 }
-main().finally(() => prisma.$disconnect());
+main().finally(() => db.close());
