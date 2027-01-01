@@ -1,6 +1,7 @@
 import catalog from "../../api/prisma/exercise-catalog.json";
 import { catalogImage } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
+import { exportWorkout } from "../../api/src/history-export";
 const STORAGE = "kirfit_guest_data_v1";
 const copy = (x: any) => structuredClone(x);
 const exercises = [
@@ -505,11 +506,16 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     save(state);
     return null;
   }
-  if (path === "/history")
+  if (path === "/history" || path === "/history/export")
     return state.sessions
       .filter((s) => s.status === "completed")
       .reverse()
-      .map(session);
+      .map((item) => {
+        const row = session(item);
+        return path === "/history/export"
+          ? { ...exportWorkout(row), summary: row.summary }
+          : row;
+      });
   m = path.match(/^\/exercises\/([^/]+)\/progress$/);
   if (m) {
     const exerciseId = m[1];
