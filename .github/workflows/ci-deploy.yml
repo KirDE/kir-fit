@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:13-alpine
+        image: postgres:15-alpine
         env: {POSTGRES_USER: kirfit, POSTGRES_PASSWORD: test-password, POSTGRES_DB: kirfit}
         ports: ['5432:5432']
         options: >-
@@ -18,11 +18,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: {node-version: 22, cache: npm}
+        with: {node-version: 24, cache: npm}
       - run: npm ci
-      - run: npm exec -w @kir-fit/api -- prisma validate --schema prisma/schema.prisma
-      - run: npm exec -w @kir-fit/api -- prisma generate --schema prisma/schema.prisma
-      - run: npm exec -w @kir-fit/api -- prisma migrate deploy --schema prisma/schema.prisma
+      - run: npm run db:emit -w @kir-fit/api
+      - run: git diff --exit-code -- apps/api/src/prisma
+      - run: npm run db:migrate
+      - run: npm run db:verify -w @kir-fit/api
+      - name: Check adoption of existing Fit data on PostgreSQL 15
+        env:
+          PGHOST: localhost
+          PGUSER: kirfit
+          PGPASSWORD: test-password
+          PGDATABASE: kirfit_upgrade
+          DATABASE_URL: postgresql://kirfit:test-password@localhost:5432/kirfit_upgrade?schema=public
+          APP_USERNAME: upgrade-test
+          APP_PASSWORD: integration-test-only
+        run: |
+          createdb kirfit_upgrade
+          for migration in tests/prisma7/*/migration.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f tests/prisma7/before.sql
+          npm exec -w @kir-fit/api -- prisma db sign --no-advance-ref
+          npm run db:migrate
+          npm run db:verify -w @kir-fit/api
+          npm run db:seed
+          npm run db:seed
+          psql -X -v ON_ERROR_STOP=1 -f tests/prisma7/after.sql
       - run: npm run lint
       - run: npm test
       - run: npm run build

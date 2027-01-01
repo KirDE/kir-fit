@@ -1,3 +1,4 @@
+import { BigNumber } from "@prisma/orm-postgres/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
 import request from "supertest";
@@ -23,90 +24,65 @@ describe.skipIf(!hasDatabase)("workout exercise settings API", () => {
     process.env.UPLOAD_DIR = `/tmp/kir-fit-workout-test-${suffix}`;
     api = await import("./server.js");
     exerciseId = `machine-note-${suffix}`;
-    const user = await api.prisma.user.create({
-      data: {
-        username: `machine-note-${suffix}`,
-        displayName: "Machine Note Test",
-      },
-    });
+    const user = await api.db.orm.public.User.create({username: `machine-note-${suffix}`,
+displayName: "Machine Note Test"});
     userId = user.id;
     token = jwt.sign({ sub: userId }, secret);
-    await api.prisma.exercise.create({
-      data: {
-        id: exerciseId,
-        nameEn: "Test Machine",
-        nameDe: "Testgerät",
-        description: "Test machine description",
-        instructions: "Use the test machine",
-        targetMuscles: ["Test"],
-        equipmentType: "machine",
-        exerciseType: "isolation",
-        defaultSets: 3,
-        minReps: 8,
-        maxReps: 12,
-        defaultRestSeconds: 90,
-        defaultIncrement: 2.5,
-      },
-    });
-    const program = await api.prisma.workoutProgram.create({
-      data: {
-        userId,
-        name: "Machine note program",
-        active: true,
-        preferredWeekdays: [1],
-      },
-    });
+    await api.db.orm.public.Exercise.create({id: exerciseId,
+nameEn: "Test Machine",
+nameDe: "Testgerät",
+description: "Test machine description",
+instructions: "Use the test machine",
+targetMuscles: ["Test"],
+equipmentType: "machine",
+exerciseType: "isolation",
+defaultSets: 3,
+minReps: 8,
+maxReps: 12,
+defaultRestSeconds: 90,
+defaultIncrement: new BigNumber(2.5)});
+    const program = await api.db.orm.public.WorkoutProgram.create({userId,
+name: "Machine note program",
+active: true,
+preferredWeekdays: [1]});
     programId = program.id;
-    const template = await api.prisma.workoutTemplate.create({
-      data: { programId, name: "Machine note template" },
-    });
+    const template = await api.db.orm.public.WorkoutTemplate.create({programId,
+name: "Machine note template"});
     templateId = template.id;
-    await api.prisma.workoutTemplateExercise.create({
-      data: {
-        templateId,
-        exerciseId,
-        sortOrder: 1,
-        sets: 3,
-        minReps: 8,
-        maxReps: 12,
-        restSeconds: 90,
-        increment: 2.5,
-      },
-    });
-    const session = await api.prisma.workoutSession.create({
-      data: {
-        userId,
-        templateId,
-        clientMutationId: crypto.randomUUID(),
-      },
-    });
+    await api.db.orm.public.WorkoutTemplateExercise.create({templateId,
+exerciseId,
+sortOrder: 1,
+sets: 3,
+minReps: 8,
+maxReps: 12,
+restSeconds: 90,
+increment: new BigNumber(2.5)});
+    const session = await api.db.orm.public.WorkoutSession.create({userId,
+templateId,
+clientMutationId: crypto.randomUUID()});
     sessionId = session.id;
-    const workoutExercise = await api.prisma.workoutExercise.create({
-      data: {
-        sessionId,
-        exerciseId,
-        sortOrder: 1,
-        plannedSets: 3,
-        minReps: 8,
-        maxReps: 12,
-        restSeconds: 90,
-        increment: 2.5,
-        exerciseNameSnapshot: "Test Machine",
-      },
-    });
+    const workoutExercise = await api.db.orm.public.WorkoutExercise.create({sessionId,
+exerciseId,
+sortOrder: 1,
+plannedSets: 3,
+minReps: 8,
+maxReps: 12,
+restSeconds: 90,
+increment: new BigNumber(2.5),
+exerciseNameSnapshot: "Test Machine"});
     workoutExerciseId = workoutExercise.id;
   });
 
   afterAll(async () => {
     if (!api) return;
-    await api.prisma.workoutExercise.deleteMany({ where: { sessionId } });
-    await api.prisma.workoutSession.deleteMany({ where: { id: sessionId } });
-    await api.prisma.workoutTemplateExercise.deleteMany({ where: { templateId } });
-    await api.prisma.workoutTemplate.deleteMany({ where: { id: templateId } });
-    await api.prisma.workoutProgram.deleteMany({ where: { id: programId } });
-    await api.prisma.exercise.deleteMany({ where: { id: exerciseId } });
-    await api.prisma.user.deleteMany({ where: { id: userId } });
-    await api.prisma.$disconnect();
+    await api.db.orm.public.WorkoutExercise.where({sessionId}).deleteAndCount();
+    await api.db.orm.public.WorkoutSession.where({id: sessionId}).deleteAndCount();
+    await api.db.orm.public.WorkoutTemplateExercise.where({templateId}).deleteAndCount();
+    await api.db.orm.public.WorkoutTemplate.where({id: templateId}).deleteAndCount();
+    await api.db.orm.public.WorkoutProgram.where({id: programId}).deleteAndCount();
+    await api.db.orm.public.Exercise.where({id: exerciseId}).deleteAndCount();
+    await api.db.orm.public.User.where({id: userId}).deleteAndCount();
+    await api.db.close();
   });
 
   const settings = (notes?: string) => ({
@@ -127,9 +103,7 @@ describe.skipIf(!hasDatabase)("workout exercise settings API", () => {
     expect(saved.status).toBe(200);
     expect(saved.body.exercises[0].notes).toBe("Seat 4, neutral grip");
     await expect(
-      api.prisma.workoutTemplateExercise.findUniqueOrThrow({
-        where: { templateId_exerciseId: { templateId, exerciseId } },
-      }),
+      api.db.orm.public.WorkoutTemplateExercise.where({templateId,exerciseId}).firstOrThrow(),
     ).resolves.toMatchObject({ notes: "Seat 4, neutral grip" });
 
     const legacySave = await request(api.app)

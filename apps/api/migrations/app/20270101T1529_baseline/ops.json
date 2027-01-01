@@ -1,0 +1,2872 @@
+[
+  {
+    "id": "schema.public",
+    "label": "Create schema \"public\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "Create schema \"public\"",
+        "sql": "CREATE SCHEMA IF NOT EXISTS \"public\"",
+        "params": []
+      }
+    ],
+    "postcheck": []
+  },
+  {
+    "id": "table.Authenticator",
+    "label": "Create table \"Authenticator\"",
+    "summary": "Creates table \"Authenticator\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Authenticator"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Authenticator\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Authenticator\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Authenticator\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Authenticator\"",
+        "sql": "CREATE TABLE \"public\".\"Authenticator\" (\n  \"counter\" int8 NOT NULL,\n  \"credentialBackedUp\" bool NOT NULL,\n  \"credentialDeviceType\" text NOT NULL,\n  \"credentialID\" text NOT NULL,\n  \"credentialPublicKey\" bytea NOT NULL,\n  \"id\" text NOT NULL,\n  \"transports\" text,\n  \"userId\" text NOT NULL,\n  CONSTRAINT \"Authenticator_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Authenticator\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Authenticator\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Authenticator\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.BodyWeightEntry",
+    "label": "Create table \"BodyWeightEntry\"",
+    "summary": "Creates table \"BodyWeightEntry\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "BodyWeightEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"BodyWeightEntry\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"BodyWeightEntry\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"BodyWeightEntry\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"BodyWeightEntry\"",
+        "sql": "CREATE TABLE \"public\".\"BodyWeightEntry\" (\n  \"date\" timestamp(3) NOT NULL,\n  \"id\" text NOT NULL,\n  \"notes\" text,\n  \"userId\" text NOT NULL,\n  \"weight\" numeric(6,2) NOT NULL,\n  CONSTRAINT \"BodyWeightEntry_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"BodyWeightEntry\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"BodyWeightEntry\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"BodyWeightEntry\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Exercise",
+    "label": "Create table \"Exercise\"",
+    "summary": "Creates table \"Exercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Exercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Exercise\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Exercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Exercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Exercise\"",
+        "sql": "CREATE TABLE \"public\".\"Exercise\" (\n  \"archived\" bool DEFAULT false NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"defaultIncrement\" numeric(6,2) NOT NULL,\n  \"defaultRestSeconds\" int4 NOT NULL,\n  \"defaultSets\" int4 NOT NULL,\n  \"description\" text NOT NULL,\n  \"descriptionDe\" text,\n  \"descriptionRu\" text,\n  \"equipmentType\" text NOT NULL,\n  \"exerciseType\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"instructions\" text NOT NULL,\n  \"instructionsDe\" text,\n  \"instructionsRu\" text,\n  \"maxReps\" int4 NOT NULL,\n  \"minReps\" int4 NOT NULL,\n  \"nameDe\" text NOT NULL,\n  \"nameEn\" text NOT NULL,\n  \"nameRu\" text,\n  \"targetMuscles\" text[] NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"userNotes\" text,\n  CONSTRAINT \"Exercise_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Exercise\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Exercise\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Exercise\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.ExerciseImage",
+    "label": "Create table \"ExerciseImage\"",
+    "summary": "Creates table \"ExerciseImage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "ExerciseImage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"ExerciseImage\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ExerciseImage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"ExerciseImage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"ExerciseImage\"",
+        "sql": "CREATE TABLE \"public\".\"ExerciseImage\" (\n  \"caption\" text,\n  \"exerciseId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"isPrimary\" bool DEFAULT false NOT NULL,\n  \"path\" text NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  CONSTRAINT \"ExerciseImage_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"ExerciseImage\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"ExerciseImage\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"ExerciseImage\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.Machine",
+    "label": "Create table \"Machine\"",
+    "summary": "Creates table \"Machine\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "Machine"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Machine\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Machine\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Machine\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Machine\"",
+        "sql": "CREATE TABLE \"public\".\"Machine\" (\n  \"archived\" bool DEFAULT false NOT NULL,\n  \"availableWeights\" numeric(65,30)[] NOT NULL,\n  \"backrestSetting\" text,\n  \"exerciseId\" text NOT NULL,\n  \"gym\" text,\n  \"id\" text NOT NULL,\n  \"images\" text[] NOT NULL,\n  \"machineNumber\" text,\n  \"manufacturer\" text,\n  \"model\" text,\n  \"name\" text NOT NULL,\n  \"notes\" text,\n  \"seatSetting\" text,\n  \"userId\" text NOT NULL,\n  \"weightIncrement\" numeric(6,2),\n  CONSTRAINT \"Machine_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Machine\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"Machine\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Machine\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.NutritionAnalysis",
+    "label": "Create table \"NutritionAnalysis\"",
+    "summary": "Creates table \"NutritionAnalysis\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "NutritionAnalysis"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NutritionAnalysis\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionAnalysis\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NutritionAnalysis\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NutritionAnalysis\"",
+        "sql": "CREATE TABLE \"public\".\"NutritionAnalysis\" (\n  \"analyzedAt\" timestamp(3),\n  \"assumptions\" jsonb,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"entryId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"model\" text,\n  \"provider\" text,\n  \"schemaVersion\" text,\n  \"state\" text DEFAULT 'draft' NOT NULL,\n  \"uncertainty\" jsonb,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  CONSTRAINT \"NutritionAnalysis_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NutritionAnalysis\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionAnalysis\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NutritionAnalysis\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.NutritionClarification",
+    "label": "Create table \"NutritionClarification\"",
+    "summary": "Creates table \"NutritionClarification\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "NutritionClarification"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NutritionClarification\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionClarification\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NutritionClarification\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NutritionClarification\"",
+        "sql": "CREATE TABLE \"public\".\"NutritionClarification\" (\n  \"analysisId\" text NOT NULL,\n  \"answer\" text,\n  \"answeredAt\" timestamp(3),\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"options\" jsonb,\n  \"question\" text NOT NULL,\n  \"questionKey\" text NOT NULL,\n  \"required\" bool DEFAULT true NOT NULL,\n  CONSTRAINT \"NutritionClarification_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NutritionClarification\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionClarification\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NutritionClarification\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.NutritionEntry",
+    "label": "Create table \"NutritionEntry\"",
+    "summary": "Creates table \"NutritionEntry\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "NutritionEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NutritionEntry\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionEntry\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NutritionEntry\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NutritionEntry\"",
+        "sql": "CREATE TABLE \"public\".\"NutritionEntry\" (\n  \"calories\" numeric(10,2) NOT NULL,\n  \"carbsGrams\" numeric(10,2) NOT NULL,\n  \"consumedPercent\" numeric(5,2) DEFAULT '100'::numeric(5,2) NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"fatGrams\" numeric(10,2) NOT NULL,\n  \"fiberGrams\" numeric(10,2) NOT NULL,\n  \"fullCalories\" numeric(10,2) NOT NULL,\n  \"fullCarbsGrams\" numeric(10,2) NOT NULL,\n  \"fullFatGrams\" numeric(10,2) NOT NULL,\n  \"fullFiberGrams\" numeric(10,2) NOT NULL,\n  \"fullProteinGrams\" numeric(10,2) NOT NULL,\n  \"id\" text NOT NULL,\n  \"mealType\" text,\n  \"occurredAt\" timestamp(3) NOT NULL,\n  \"proteinGrams\" numeric(10,2) NOT NULL,\n  \"title\" text,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"userId\" text NOT NULL,\n  CONSTRAINT \"NutritionEntry_pkey\" PRIMARY KEY (\"id\"),\n  CONSTRAINT \"NutritionEntry_nutrients_check\" CHECK (((\"fullCalories\" >= (0)::numeric) AND (\"fullProteinGrams\" >= (0)::numeric) AND (\"fullFatGrams\" >= (0)::numeric) AND (\"fullCarbsGrams\" >= (0)::numeric) AND (\"fullFiberGrams\" >= (0)::numeric) AND (calories >= (0)::numeric) AND (\"proteinGrams\" >= (0)::numeric) AND (\"fatGrams\" >= (0)::numeric) AND (\"carbsGrams\" >= (0)::numeric) AND (\"fiberGrams\" >= (0)::numeric))),\n  CONSTRAINT \"NutritionEntry_percent_check\" CHECK (((\"consumedPercent\" >= (0)::numeric) AND (\"consumedPercent\" <= (100)::numeric)))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NutritionEntry\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionEntry\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NutritionEntry\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.NutritionItem",
+    "label": "Create table \"NutritionItem\"",
+    "summary": "Creates table \"NutritionItem\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "NutritionItem"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NutritionItem\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionItem\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NutritionItem\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NutritionItem\"",
+        "sql": "CREATE TABLE \"public\".\"NutritionItem\" (\n  \"amountGrams\" numeric(10,2),\n  \"calories\" numeric(10,2) NOT NULL,\n  \"carbsGrams\" numeric(10,2) NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"entryId\" text NOT NULL,\n  \"fatGrams\" numeric(10,2) NOT NULL,\n  \"fiberGrams\" numeric(10,2) NOT NULL,\n  \"id\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"proteinGrams\" numeric(10,2) NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  CONSTRAINT \"NutritionItem_pkey\" PRIMARY KEY (\"id\"),\n  CONSTRAINT \"NutritionItem_values_check\" CHECK ((((\"amountGrams\" IS NULL) OR (\"amountGrams\" >= (0)::numeric)) AND (calories >= (0)::numeric) AND (\"proteinGrams\" >= (0)::numeric) AND (\"fatGrams\" >= (0)::numeric) AND (\"carbsGrams\" >= (0)::numeric) AND (\"fiberGrams\" >= (0)::numeric)))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NutritionItem\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionItem\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NutritionItem\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.NutritionPhoto",
+    "label": "Create table \"NutritionPhoto\"",
+    "summary": "Creates table \"NutritionPhoto\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "NutritionPhoto"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NutritionPhoto\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NutritionPhoto\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NutritionPhoto\"",
+        "sql": "CREATE TABLE \"public\".\"NutritionPhoto\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"entryId\" text NOT NULL,\n  \"height\" int4,\n  \"id\" text NOT NULL,\n  \"mimeType\" text NOT NULL,\n  \"originalDeletedAt\" timestamp(3),\n  \"sha256\" text,\n  \"sizeBytes\" int4 NOT NULL,\n  \"storageKey\" text NOT NULL,\n  \"thumbnailStorageKey\" text,\n  \"width\" int4,\n  CONSTRAINT \"NutritionPhoto_pkey\" PRIMARY KEY (\"id\"),\n  CONSTRAINT \"NutritionPhoto_size_check\" CHECK ((\"sizeBytes\" >= 0))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NutritionPhoto\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NutritionPhoto\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.PasskeyChallenge",
+    "label": "Create table \"PasskeyChallenge\"",
+    "summary": "Creates table \"PasskeyChallenge\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "PasskeyChallenge"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"PasskeyChallenge\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PasskeyChallenge\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"PasskeyChallenge\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"PasskeyChallenge\"",
+        "sql": "CREATE TABLE \"public\".\"PasskeyChallenge\" (\n  \"challenge\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"expiresAt\" timestamp(3) NOT NULL,\n  \"id\" text NOT NULL,\n  \"purpose\" text NOT NULL,\n  \"userHandle\" text,\n  CONSTRAINT \"PasskeyChallenge_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"PasskeyChallenge\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"PasskeyChallenge\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"PasskeyChallenge\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.User",
+    "label": "Create table \"User\"",
+    "summary": "Creates table \"User\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"User\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"User\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"User\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"User\"",
+        "sql": "CREATE TABLE \"public\".\"User\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"displayName\" text NOT NULL,\n  \"email\" text,\n  \"goalWeightKg\" numeric(6,2),\n  \"googleSub\" text,\n  \"heightCm\" int4,\n  \"id\" text NOT NULL,\n  \"manualProteinTargetGrams\" int4,\n  \"passwordHash\" text,\n  \"proteinTargetMode\" text DEFAULT 'automatic' NOT NULL,\n  \"startingWeightKg\" numeric(6,2),\n  \"username\" text NOT NULL,\n  CONSTRAINT \"User_pkey\" PRIMARY KEY (\"id\"),\n  CONSTRAINT \"User_nutrition_values_check\" CHECK ((((\"goalWeightKg\" IS NULL) OR ((\"goalWeightKg\" >= (30)::numeric) AND (\"goalWeightKg\" <= (500)::numeric))) AND ((\"manualProteinTargetGrams\" IS NULL) OR ((\"manualProteinTargetGrams\" >= 20) AND (\"manualProteinTargetGrams\" <= 400))))),\n  CONSTRAINT \"User_proteinTargetMode_check\" CHECK ((\"proteinTargetMode\" = ANY (ARRAY['automatic'::text, 'manual'::text])))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"User\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"User\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"User\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutDayAssignment",
+    "label": "Create table \"WorkoutDayAssignment\"",
+    "summary": "Creates table \"WorkoutDayAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutDayAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutDayAssignment\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutDayAssignment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutDayAssignment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutDayAssignment\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutDayAssignment\" (\n  \"programId\" text NOT NULL,\n  \"templateId\" text NOT NULL,\n  \"weekday\" int4 NOT NULL,\n  CONSTRAINT \"WorkoutDayAssignment_pkey\" PRIMARY KEY (\"programId\", \"weekday\"),\n  CONSTRAINT \"WorkoutDayAssignment_weekday_check\" CHECK (((weekday >= 0) AND (weekday <= 6)))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutDayAssignment\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutDayAssignment\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutDayAssignment\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutExercise",
+    "label": "Create table \"WorkoutExercise\"",
+    "summary": "Creates table \"WorkoutExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutExercise\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutExercise\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutExercise\" (\n  \"customName\" text,\n  \"exerciseId\" text NOT NULL,\n  \"exerciseNameSnapshot\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"increment\" numeric(6,2) DEFAULT '2.5'::numeric(6,2) NOT NULL,\n  \"lastReps\" int4,\n  \"lastRir\" int4,\n  \"lastWeight\" numeric(6,2),\n  \"machineId\" text,\n  \"machineSettingsSnapshot\" jsonb,\n  \"maxReps\" int4 NOT NULL,\n  \"measurementUnit\" text DEFAULT 'kg' NOT NULL,\n  \"minReps\" int4 NOT NULL,\n  \"notes\" text,\n  \"plannedSets\" int4 NOT NULL,\n  \"restSeconds\" int4 NOT NULL,\n  \"sessionId\" text NOT NULL,\n  \"sortOrder\" int4 NOT NULL,\n  CONSTRAINT \"WorkoutExercise_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutExercise\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutExercise\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutExercise\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutProgram",
+    "label": "Create table \"WorkoutProgram\"",
+    "summary": "Creates table \"WorkoutProgram\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutProgram"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutProgram\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutProgram\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutProgram\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutProgram\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutProgram\" (\n  \"active\" bool DEFAULT false NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"preferredWeekdays\" int4[] NOT NULL,\n  \"userId\" text NOT NULL,\n  CONSTRAINT \"WorkoutProgram_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutProgram\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutProgram\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutProgram\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutSession",
+    "label": "Create table \"WorkoutSession\"",
+    "summary": "Creates table \"WorkoutSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutSession\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutSession\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutSession\" (\n  \"clientMutationId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"finishedAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"notes\" text,\n  \"startedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"status\" text DEFAULT 'active' NOT NULL,\n  \"templateId\" text NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"userId\" text NOT NULL,\n  CONSTRAINT \"WorkoutSession_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutSession\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutSession\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutSession\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutSet",
+    "label": "Create table \"WorkoutSet\"",
+    "summary": "Creates table \"WorkoutSet\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutSet"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutSet\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutSet\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutSet\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutSet\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutSet\" (\n  \"clientMutationId\" text NOT NULL,\n  \"completedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"reps\" int4 NOT NULL,\n  \"rir\" int4,\n  \"setNumber\" int4 NOT NULL,\n  \"weight\" numeric(6,2) NOT NULL,\n  \"workoutExerciseId\" text NOT NULL,\n  CONSTRAINT \"WorkoutSet_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutSet\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutSet\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutSet\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutTemplate",
+    "label": "Create table \"WorkoutTemplate\"",
+    "summary": "Creates table \"WorkoutTemplate\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutTemplate"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutTemplate\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutTemplate\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutTemplate\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutTemplate\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutTemplate\" (\n  \"id\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"orderChangedAt\" timestamp(3),\n  \"programId\" text NOT NULL,\n  CONSTRAINT \"WorkoutTemplate_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutTemplate\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutTemplate\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutTemplate\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.WorkoutTemplateExercise",
+    "label": "Create table \"WorkoutTemplateExercise\"",
+    "summary": "Creates table \"WorkoutTemplateExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "WorkoutTemplateExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"WorkoutTemplateExercise\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutTemplateExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"WorkoutTemplateExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"WorkoutTemplateExercise\"",
+        "sql": "CREATE TABLE \"public\".\"WorkoutTemplateExercise\" (\n  \"customName\" text,\n  \"exerciseId\" text NOT NULL,\n  \"id\" text NOT NULL,\n  \"increment\" numeric(6,2) NOT NULL,\n  \"lastReps\" int4,\n  \"lastRir\" int4,\n  \"lastWeight\" numeric(6,2),\n  \"maxReps\" int4 NOT NULL,\n  \"measurementUnit\" text DEFAULT 'kg' NOT NULL,\n  \"minReps\" int4 NOT NULL,\n  \"notes\" text,\n  \"restSeconds\" int4 NOT NULL,\n  \"sets\" int4 NOT NULL,\n  \"sortOrder\" int4 NOT NULL,\n  \"templateId\" text NOT NULL,\n  CONSTRAINT \"WorkoutTemplateExercise_pkey\" PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"WorkoutTemplateExercise\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"WorkoutTemplateExercise\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"WorkoutTemplateExercise\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "unique.BodyWeightEntry.BodyWeightEntry_userId_date_key",
+    "label": "Add unique constraint on \"BodyWeightEntry\" (userId, date)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "BodyWeightEntry_userId_date_key",
+        "table": "BodyWeightEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"BodyWeightEntry_userId_date_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "BodyWeightEntry_userId_date_key",
+          "public",
+          "\"public\".\"BodyWeightEntry\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"BodyWeightEntry_userId_date_key\" on \"BodyWeightEntry\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"BodyWeightEntry_userId_date_key\"",
+        "sql": "ALTER TABLE \"public\".\"BodyWeightEntry\" ADD CONSTRAINT \"BodyWeightEntry_userId_date_key\" UNIQUE (\"userId\", \"date\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"BodyWeightEntry_userId_date_key\" exists on (userId, date)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "BodyWeightEntry_userId_date_key",
+          "public",
+          "\"public\".\"BodyWeightEntry\"",
+          "u",
+          "[\"userId\",\"date\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.User.User_username_key",
+    "label": "Add unique constraint on \"User\" (username)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "User_username_key",
+        "table": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"User_username_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "User_username_key",
+          "public",
+          "\"public\".\"User\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"User_username_key\" on \"User\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"User_username_key\"",
+        "sql": "ALTER TABLE \"public\".\"User\" ADD CONSTRAINT \"User_username_key\" UNIQUE (\"username\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"User_username_key\" exists on (username)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "User_username_key",
+          "public",
+          "\"public\".\"User\"",
+          "u",
+          "[\"username\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.WorkoutSession.WorkoutSession_clientMutationId_key",
+    "label": "Add unique constraint on \"WorkoutSession\" (clientMutationId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "WorkoutSession_clientMutationId_key",
+        "table": "WorkoutSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"WorkoutSession_clientMutationId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSession_clientMutationId_key",
+          "public",
+          "\"public\".\"WorkoutSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"WorkoutSession_clientMutationId_key\" on \"WorkoutSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"WorkoutSession_clientMutationId_key\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSession\" ADD CONSTRAINT \"WorkoutSession_clientMutationId_key\" UNIQUE (\"clientMutationId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"WorkoutSession_clientMutationId_key\" exists on (clientMutationId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "WorkoutSession_clientMutationId_key",
+          "public",
+          "\"public\".\"WorkoutSession\"",
+          "u",
+          "[\"clientMutationId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.WorkoutSet.WorkoutSet_clientMutationId_key",
+    "label": "Add unique constraint on \"WorkoutSet\" (clientMutationId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "WorkoutSet_clientMutationId_key",
+        "table": "WorkoutSet"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"WorkoutSet_clientMutationId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSet_clientMutationId_key",
+          "public",
+          "\"public\".\"WorkoutSet\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"WorkoutSet_clientMutationId_key\" on \"WorkoutSet\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"WorkoutSet_clientMutationId_key\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSet\" ADD CONSTRAINT \"WorkoutSet_clientMutationId_key\" UNIQUE (\"clientMutationId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"WorkoutSet_clientMutationId_key\" exists on (clientMutationId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "WorkoutSet_clientMutationId_key",
+          "public",
+          "\"public\".\"WorkoutSet\"",
+          "u",
+          "[\"clientMutationId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.WorkoutSet.WorkoutSet_workoutExerciseId_setNumber_key",
+    "label": "Add unique constraint on \"WorkoutSet\" (workoutExerciseId, setNumber)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "WorkoutSet_workoutExerciseId_setNumber_key",
+        "table": "WorkoutSet"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"WorkoutSet_workoutExerciseId_setNumber_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSet_workoutExerciseId_setNumber_key",
+          "public",
+          "\"public\".\"WorkoutSet\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"WorkoutSet_workoutExerciseId_setNumber_key\" on \"WorkoutSet\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"WorkoutSet_workoutExerciseId_setNumber_key\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSet\" ADD CONSTRAINT \"WorkoutSet_workoutExerciseId_setNumber_key\" UNIQUE (\"workoutExerciseId\", \"setNumber\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"WorkoutSet_workoutExerciseId_setNumber_key\" exists on (workoutExerciseId, setNumber)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "WorkoutSet_workoutExerciseId_setNumber_key",
+          "public",
+          "\"public\".\"WorkoutSet\"",
+          "u",
+          "[\"workoutExerciseId\",\"setNumber\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.WorkoutTemplateExercise.WorkoutTemplateExercise_templateId_exerciseId_key",
+    "label": "Add unique constraint on \"WorkoutTemplateExercise\" (templateId, exerciseId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "WorkoutTemplateExercise_templateId_exerciseId_key",
+        "table": "WorkoutTemplateExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"WorkoutTemplateExercise_templateId_exerciseId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_templateId_exerciseId_key",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"WorkoutTemplateExercise_templateId_exerciseId_key\" on \"WorkoutTemplateExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"WorkoutTemplateExercise_templateId_exerciseId_key\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutTemplateExercise\" ADD CONSTRAINT \"WorkoutTemplateExercise_templateId_exerciseId_key\" UNIQUE (\"templateId\", \"exerciseId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"WorkoutTemplateExercise_templateId_exerciseId_key\" exists on (templateId, exerciseId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_templateId_exerciseId_key",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\"",
+          "u",
+          "[\"templateId\",\"exerciseId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Authenticator.Authenticator_credentialID_key",
+    "label": "Create index \"Authenticator_credentialID_key\" on \"Authenticator\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Authenticator_credentialID_key",
+        "table": "Authenticator"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Authenticator_credentialID_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Authenticator_credentialID_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Authenticator_credentialID_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Authenticator_credentialID_key\"",
+        "sql": "CREATE UNIQUE INDEX \"Authenticator_credentialID_key\" ON \"public\".\"Authenticator\" (\"credentialID\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Authenticator_credentialID_key\" exists on \"Authenticator\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Authenticator_credentialID_key\"",
+          "i",
+          "I",
+          "\"public\".\"Authenticator\"",
+          "btree",
+          "[\"credentialID\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionAnalysis.NutritionAnalysis_entryId_key",
+    "label": "Create index \"NutritionAnalysis_entryId_key\" on \"NutritionAnalysis\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionAnalysis_entryId_key",
+        "table": "NutritionAnalysis"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionAnalysis_entryId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionAnalysis_entryId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionAnalysis_entryId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionAnalysis_entryId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"NutritionAnalysis_entryId_key\" ON \"public\".\"NutritionAnalysis\" (\"entryId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionAnalysis_entryId_key\" exists on \"NutritionAnalysis\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionAnalysis_entryId_key\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionAnalysis\"",
+          "btree",
+          "[\"entryId\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionClarification.NutritionClarification_analysisId_idx",
+    "label": "Create index \"NutritionClarification_analysisId_idx\" on \"NutritionClarification\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionClarification_analysisId_idx",
+        "table": "NutritionClarification"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionClarification_analysisId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionClarification_analysisId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionClarification_analysisId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionClarification_analysisId_idx\"",
+        "sql": "CREATE INDEX \"NutritionClarification_analysisId_idx\" ON \"public\".\"NutritionClarification\" (\"analysisId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionClarification_analysisId_idx\" exists on \"NutritionClarification\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionClarification_analysisId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionClarification\"",
+          "btree",
+          "[\"analysisId\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionEntry.NutritionEntry_userId_occurredAt_idx",
+    "label": "Create index \"NutritionEntry_userId_occurredAt_idx\" on \"NutritionEntry\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionEntry_userId_occurredAt_idx",
+        "table": "NutritionEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionEntry_userId_occurredAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionEntry_userId_occurredAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionEntry_userId_occurredAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionEntry_userId_occurredAt_idx\"",
+        "sql": "CREATE INDEX \"NutritionEntry_userId_occurredAt_idx\" ON \"public\".\"NutritionEntry\" (\"userId\", \"occurredAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionEntry_userId_occurredAt_idx\" exists on \"NutritionEntry\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionEntry_userId_occurredAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionEntry\"",
+          "btree",
+          "[\"userId\",\"occurredAt\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionItem.NutritionItem_entryId_sortOrder_idx",
+    "label": "Create index \"NutritionItem_entryId_sortOrder_idx\" on \"NutritionItem\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionItem_entryId_sortOrder_idx",
+        "table": "NutritionItem"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionItem_entryId_sortOrder_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionItem_entryId_sortOrder_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionItem_entryId_sortOrder_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionItem_entryId_sortOrder_idx\"",
+        "sql": "CREATE INDEX \"NutritionItem_entryId_sortOrder_idx\" ON \"public\".\"NutritionItem\" (\"entryId\", \"sortOrder\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionItem_entryId_sortOrder_idx\" exists on \"NutritionItem\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionItem_entryId_sortOrder_idx\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionItem\"",
+          "btree",
+          "[\"entryId\",\"sortOrder\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionPhoto.NutritionPhoto_entryId_key",
+    "label": "Create index \"NutritionPhoto_entryId_key\" on \"NutritionPhoto\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionPhoto_entryId_key",
+        "table": "NutritionPhoto"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionPhoto_entryId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto_entryId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionPhoto_entryId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionPhoto_entryId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"NutritionPhoto_entryId_key\" ON \"public\".\"NutritionPhoto\" (\"entryId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionPhoto_entryId_key\" exists on \"NutritionPhoto\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto_entryId_key\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionPhoto\"",
+          "btree",
+          "[\"entryId\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.NutritionPhoto.NutritionPhoto_storageKey_key",
+    "label": "Create index \"NutritionPhoto_storageKey_key\" on \"NutritionPhoto\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "NutritionPhoto_storageKey_key",
+        "table": "NutritionPhoto"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NutritionPhoto_storageKey_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto_storageKey_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NutritionPhoto_storageKey_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NutritionPhoto_storageKey_key\"",
+        "sql": "CREATE UNIQUE INDEX \"NutritionPhoto_storageKey_key\" ON \"public\".\"NutritionPhoto\" (\"storageKey\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NutritionPhoto_storageKey_key\" exists on \"NutritionPhoto\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"NutritionPhoto_storageKey_key\"",
+          "i",
+          "I",
+          "\"public\".\"NutritionPhoto\"",
+          "btree",
+          "[\"storageKey\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.PasskeyChallenge.PasskeyChallenge_expiresAt_idx",
+    "label": "Create index \"PasskeyChallenge_expiresAt_idx\" on \"PasskeyChallenge\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "PasskeyChallenge_expiresAt_idx",
+        "table": "PasskeyChallenge"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"PasskeyChallenge_expiresAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PasskeyChallenge_expiresAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"PasskeyChallenge_expiresAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"PasskeyChallenge_expiresAt_idx\"",
+        "sql": "CREATE INDEX \"PasskeyChallenge_expiresAt_idx\" ON \"public\".\"PasskeyChallenge\" (\"expiresAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"PasskeyChallenge_expiresAt_idx\" exists on \"PasskeyChallenge\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"PasskeyChallenge_expiresAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"PasskeyChallenge\"",
+          "btree",
+          "[\"expiresAt\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.User.User_email_key",
+    "label": "Create index \"User_email_key\" on \"User\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "User_email_key",
+        "table": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"User_email_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"User_email_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"User_email_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"User_email_key\"",
+        "sql": "CREATE UNIQUE INDEX \"User_email_key\" ON \"public\".\"User\" (\"email\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"User_email_key\" exists on \"User\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"User_email_key\"",
+          "i",
+          "I",
+          "\"public\".\"User\"",
+          "btree",
+          "[\"email\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.User.User_googleSub_key",
+    "label": "Create index \"User_googleSub_key\" on \"User\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "User_googleSub_key",
+        "table": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"User_googleSub_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"User_googleSub_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"User_googleSub_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"User_googleSub_key\"",
+        "sql": "CREATE UNIQUE INDEX \"User_googleSub_key\" ON \"public\".\"User\" (\"googleSub\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"User_googleSub_key\" exists on \"User\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"User_googleSub_key\"",
+          "i",
+          "I",
+          "\"public\".\"User\"",
+          "btree",
+          "[\"googleSub\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Authenticator.Authenticator_userId_fkey",
+    "label": "Add foreign key \"Authenticator_userId_fkey\" on \"Authenticator\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Authenticator_userId_fkey",
+        "table": "Authenticator"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Authenticator_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Authenticator_userId_fkey",
+          "public",
+          "\"public\".\"Authenticator\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Authenticator_userId_fkey\" on \"Authenticator\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Authenticator_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Authenticator\"\nADD CONSTRAINT \"Authenticator_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Authenticator_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Authenticator_userId_fkey",
+          "public",
+          "\"public\".\"Authenticator\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.BodyWeightEntry.BodyWeightEntry_userId_fkey",
+    "label": "Add foreign key \"BodyWeightEntry_userId_fkey\" on \"BodyWeightEntry\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "BodyWeightEntry_userId_fkey",
+        "table": "BodyWeightEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"BodyWeightEntry_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "BodyWeightEntry_userId_fkey",
+          "public",
+          "\"public\".\"BodyWeightEntry\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"BodyWeightEntry_userId_fkey\" on \"BodyWeightEntry\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"BodyWeightEntry_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"BodyWeightEntry\"\nADD CONSTRAINT \"BodyWeightEntry_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"BodyWeightEntry_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "BodyWeightEntry_userId_fkey",
+          "public",
+          "\"public\".\"BodyWeightEntry\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ExerciseImage.ExerciseImage_exerciseId_fkey",
+    "label": "Add foreign key \"ExerciseImage_exerciseId_fkey\" on \"ExerciseImage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ExerciseImage_exerciseId_fkey",
+        "table": "ExerciseImage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ExerciseImage_exerciseId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ExerciseImage_exerciseId_fkey",
+          "public",
+          "\"public\".\"ExerciseImage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ExerciseImage_exerciseId_fkey\" on \"ExerciseImage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ExerciseImage_exerciseId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ExerciseImage\"\nADD CONSTRAINT \"ExerciseImage_exerciseId_fkey\"\nFOREIGN KEY (\"exerciseId\")\nREFERENCES \"public\".\"Exercise\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ExerciseImage_exerciseId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ExerciseImage_exerciseId_fkey",
+          "public",
+          "\"public\".\"ExerciseImage\"",
+          "f",
+          "[\"exerciseId\"]",
+          "\"public\".\"Exercise\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Machine.Machine_exerciseId_fkey",
+    "label": "Add foreign key \"Machine_exerciseId_fkey\" on \"Machine\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Machine_exerciseId_fkey",
+        "table": "Machine"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Machine_exerciseId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Machine_exerciseId_fkey",
+          "public",
+          "\"public\".\"Machine\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Machine_exerciseId_fkey\" on \"Machine\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Machine_exerciseId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Machine\"\nADD CONSTRAINT \"Machine_exerciseId_fkey\"\nFOREIGN KEY (\"exerciseId\")\nREFERENCES \"public\".\"Exercise\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Machine_exerciseId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Machine_exerciseId_fkey",
+          "public",
+          "\"public\".\"Machine\"",
+          "f",
+          "[\"exerciseId\"]",
+          "\"public\".\"Exercise\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.Machine.Machine_userId_fkey",
+    "label": "Add foreign key \"Machine_userId_fkey\" on \"Machine\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "Machine_userId_fkey",
+        "table": "Machine"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"Machine_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "Machine_userId_fkey",
+          "public",
+          "\"public\".\"Machine\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"Machine_userId_fkey\" on \"Machine\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"Machine_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"Machine\"\nADD CONSTRAINT \"Machine_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"Machine_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "Machine_userId_fkey",
+          "public",
+          "\"public\".\"Machine\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.NutritionAnalysis.NutritionAnalysis_entryId_fkey",
+    "label": "Add foreign key \"NutritionAnalysis_entryId_fkey\" on \"NutritionAnalysis\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "NutritionAnalysis_entryId_fkey",
+        "table": "NutritionAnalysis"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"NutritionAnalysis_entryId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "NutritionAnalysis_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionAnalysis\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"NutritionAnalysis_entryId_fkey\" on \"NutritionAnalysis\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"NutritionAnalysis_entryId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"NutritionAnalysis\"\nADD CONSTRAINT \"NutritionAnalysis_entryId_fkey\"\nFOREIGN KEY (\"entryId\")\nREFERENCES \"public\".\"NutritionEntry\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"NutritionAnalysis_entryId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "NutritionAnalysis_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionAnalysis\"",
+          "f",
+          "[\"entryId\"]",
+          "\"public\".\"NutritionEntry\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.NutritionClarification.NutritionClarification_analysisId_fkey",
+    "label": "Add foreign key \"NutritionClarification_analysisId_fkey\" on \"NutritionClarification\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "NutritionClarification_analysisId_fkey",
+        "table": "NutritionClarification"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"NutritionClarification_analysisId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "NutritionClarification_analysisId_fkey",
+          "public",
+          "\"public\".\"NutritionClarification\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"NutritionClarification_analysisId_fkey\" on \"NutritionClarification\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"NutritionClarification_analysisId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"NutritionClarification\"\nADD CONSTRAINT \"NutritionClarification_analysisId_fkey\"\nFOREIGN KEY (\"analysisId\")\nREFERENCES \"public\".\"NutritionAnalysis\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"NutritionClarification_analysisId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "NutritionClarification_analysisId_fkey",
+          "public",
+          "\"public\".\"NutritionClarification\"",
+          "f",
+          "[\"analysisId\"]",
+          "\"public\".\"NutritionAnalysis\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.NutritionEntry.NutritionEntry_userId_fkey",
+    "label": "Add foreign key \"NutritionEntry_userId_fkey\" on \"NutritionEntry\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "NutritionEntry_userId_fkey",
+        "table": "NutritionEntry"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"NutritionEntry_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "NutritionEntry_userId_fkey",
+          "public",
+          "\"public\".\"NutritionEntry\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"NutritionEntry_userId_fkey\" on \"NutritionEntry\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"NutritionEntry_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"NutritionEntry\"\nADD CONSTRAINT \"NutritionEntry_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"NutritionEntry_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "NutritionEntry_userId_fkey",
+          "public",
+          "\"public\".\"NutritionEntry\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.NutritionItem.NutritionItem_entryId_fkey",
+    "label": "Add foreign key \"NutritionItem_entryId_fkey\" on \"NutritionItem\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "NutritionItem_entryId_fkey",
+        "table": "NutritionItem"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"NutritionItem_entryId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "NutritionItem_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionItem\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"NutritionItem_entryId_fkey\" on \"NutritionItem\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"NutritionItem_entryId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"NutritionItem\"\nADD CONSTRAINT \"NutritionItem_entryId_fkey\"\nFOREIGN KEY (\"entryId\")\nREFERENCES \"public\".\"NutritionEntry\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"NutritionItem_entryId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "NutritionItem_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionItem\"",
+          "f",
+          "[\"entryId\"]",
+          "\"public\".\"NutritionEntry\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.NutritionPhoto.NutritionPhoto_entryId_fkey",
+    "label": "Add foreign key \"NutritionPhoto_entryId_fkey\" on \"NutritionPhoto\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "NutritionPhoto_entryId_fkey",
+        "table": "NutritionPhoto"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"NutritionPhoto_entryId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "NutritionPhoto_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionPhoto\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"NutritionPhoto_entryId_fkey\" on \"NutritionPhoto\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"NutritionPhoto_entryId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"NutritionPhoto\"\nADD CONSTRAINT \"NutritionPhoto_entryId_fkey\"\nFOREIGN KEY (\"entryId\")\nREFERENCES \"public\".\"NutritionEntry\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"NutritionPhoto_entryId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "NutritionPhoto_entryId_fkey",
+          "public",
+          "\"public\".\"NutritionPhoto\"",
+          "f",
+          "[\"entryId\"]",
+          "\"public\".\"NutritionEntry\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutDayAssignment.WorkoutDayAssignment_programId_fkey",
+    "label": "Add foreign key \"WorkoutDayAssignment_programId_fkey\" on \"WorkoutDayAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutDayAssignment_programId_fkey",
+        "table": "WorkoutDayAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutDayAssignment_programId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutDayAssignment_programId_fkey",
+          "public",
+          "\"public\".\"WorkoutDayAssignment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutDayAssignment_programId_fkey\" on \"WorkoutDayAssignment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutDayAssignment_programId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutDayAssignment\"\nADD CONSTRAINT \"WorkoutDayAssignment_programId_fkey\"\nFOREIGN KEY (\"programId\")\nREFERENCES \"public\".\"WorkoutProgram\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutDayAssignment_programId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutDayAssignment_programId_fkey",
+          "public",
+          "\"public\".\"WorkoutDayAssignment\"",
+          "f",
+          "[\"programId\"]",
+          "\"public\".\"WorkoutProgram\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutDayAssignment.WorkoutDayAssignment_templateId_fkey",
+    "label": "Add foreign key \"WorkoutDayAssignment_templateId_fkey\" on \"WorkoutDayAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutDayAssignment_templateId_fkey",
+        "table": "WorkoutDayAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutDayAssignment_templateId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutDayAssignment_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutDayAssignment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutDayAssignment_templateId_fkey\" on \"WorkoutDayAssignment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutDayAssignment_templateId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutDayAssignment\"\nADD CONSTRAINT \"WorkoutDayAssignment_templateId_fkey\"\nFOREIGN KEY (\"templateId\")\nREFERENCES \"public\".\"WorkoutTemplate\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutDayAssignment_templateId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutDayAssignment_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutDayAssignment\"",
+          "f",
+          "[\"templateId\"]",
+          "\"public\".\"WorkoutTemplate\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutExercise.WorkoutExercise_exerciseId_fkey",
+    "label": "Add foreign key \"WorkoutExercise_exerciseId_fkey\" on \"WorkoutExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutExercise_exerciseId_fkey",
+        "table": "WorkoutExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutExercise_exerciseId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutExercise_exerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutExercise_exerciseId_fkey\" on \"WorkoutExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutExercise_exerciseId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutExercise\"\nADD CONSTRAINT \"WorkoutExercise_exerciseId_fkey\"\nFOREIGN KEY (\"exerciseId\")\nREFERENCES \"public\".\"Exercise\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutExercise_exerciseId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutExercise_exerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\"",
+          "f",
+          "[\"exerciseId\"]",
+          "\"public\".\"Exercise\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutExercise.WorkoutExercise_machineId_fkey",
+    "label": "Add foreign key \"WorkoutExercise_machineId_fkey\" on \"WorkoutExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutExercise_machineId_fkey",
+        "table": "WorkoutExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutExercise_machineId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutExercise_machineId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutExercise_machineId_fkey\" on \"WorkoutExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutExercise_machineId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutExercise\"\nADD CONSTRAINT \"WorkoutExercise_machineId_fkey\"\nFOREIGN KEY (\"machineId\")\nREFERENCES \"public\".\"Machine\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutExercise_machineId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutExercise_machineId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\"",
+          "f",
+          "[\"machineId\"]",
+          "\"public\".\"Machine\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutExercise.WorkoutExercise_sessionId_fkey",
+    "label": "Add foreign key \"WorkoutExercise_sessionId_fkey\" on \"WorkoutExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutExercise_sessionId_fkey",
+        "table": "WorkoutExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutExercise_sessionId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutExercise_sessionId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutExercise_sessionId_fkey\" on \"WorkoutExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutExercise_sessionId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutExercise\"\nADD CONSTRAINT \"WorkoutExercise_sessionId_fkey\"\nFOREIGN KEY (\"sessionId\")\nREFERENCES \"public\".\"WorkoutSession\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutExercise_sessionId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutExercise_sessionId_fkey",
+          "public",
+          "\"public\".\"WorkoutExercise\"",
+          "f",
+          "[\"sessionId\"]",
+          "\"public\".\"WorkoutSession\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutProgram.WorkoutProgram_userId_fkey",
+    "label": "Add foreign key \"WorkoutProgram_userId_fkey\" on \"WorkoutProgram\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutProgram_userId_fkey",
+        "table": "WorkoutProgram"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutProgram_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutProgram_userId_fkey",
+          "public",
+          "\"public\".\"WorkoutProgram\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutProgram_userId_fkey\" on \"WorkoutProgram\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutProgram_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutProgram\"\nADD CONSTRAINT \"WorkoutProgram_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutProgram_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutProgram_userId_fkey",
+          "public",
+          "\"public\".\"WorkoutProgram\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutSession.WorkoutSession_templateId_fkey",
+    "label": "Add foreign key \"WorkoutSession_templateId_fkey\" on \"WorkoutSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutSession_templateId_fkey",
+        "table": "WorkoutSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutSession_templateId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSession_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutSession_templateId_fkey\" on \"WorkoutSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutSession_templateId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSession\"\nADD CONSTRAINT \"WorkoutSession_templateId_fkey\"\nFOREIGN KEY (\"templateId\")\nREFERENCES \"public\".\"WorkoutTemplate\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutSession_templateId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutSession_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutSession\"",
+          "f",
+          "[\"templateId\"]",
+          "\"public\".\"WorkoutTemplate\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutSession.WorkoutSession_userId_fkey",
+    "label": "Add foreign key \"WorkoutSession_userId_fkey\" on \"WorkoutSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutSession_userId_fkey",
+        "table": "WorkoutSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutSession_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSession_userId_fkey",
+          "public",
+          "\"public\".\"WorkoutSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutSession_userId_fkey\" on \"WorkoutSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutSession_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSession\"\nADD CONSTRAINT \"WorkoutSession_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutSession_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutSession_userId_fkey",
+          "public",
+          "\"public\".\"WorkoutSession\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutSet.WorkoutSet_workoutExerciseId_fkey",
+    "label": "Add foreign key \"WorkoutSet_workoutExerciseId_fkey\" on \"WorkoutSet\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutSet_workoutExerciseId_fkey",
+        "table": "WorkoutSet"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutSet_workoutExerciseId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutSet_workoutExerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutSet\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutSet_workoutExerciseId_fkey\" on \"WorkoutSet\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutSet_workoutExerciseId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutSet\"\nADD CONSTRAINT \"WorkoutSet_workoutExerciseId_fkey\"\nFOREIGN KEY (\"workoutExerciseId\")\nREFERENCES \"public\".\"WorkoutExercise\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutSet_workoutExerciseId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutSet_workoutExerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutSet\"",
+          "f",
+          "[\"workoutExerciseId\"]",
+          "\"public\".\"WorkoutExercise\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutTemplate.WorkoutTemplate_programId_fkey",
+    "label": "Add foreign key \"WorkoutTemplate_programId_fkey\" on \"WorkoutTemplate\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutTemplate_programId_fkey",
+        "table": "WorkoutTemplate"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutTemplate_programId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutTemplate_programId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplate\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutTemplate_programId_fkey\" on \"WorkoutTemplate\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutTemplate_programId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutTemplate\"\nADD CONSTRAINT \"WorkoutTemplate_programId_fkey\"\nFOREIGN KEY (\"programId\")\nREFERENCES \"public\".\"WorkoutProgram\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutTemplate_programId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutTemplate_programId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplate\"",
+          "f",
+          "[\"programId\"]",
+          "\"public\".\"WorkoutProgram\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutTemplateExercise.WorkoutTemplateExercise_exerciseId_fkey",
+    "label": "Add foreign key \"WorkoutTemplateExercise_exerciseId_fkey\" on \"WorkoutTemplateExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutTemplateExercise_exerciseId_fkey",
+        "table": "WorkoutTemplateExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutTemplateExercise_exerciseId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_exerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutTemplateExercise_exerciseId_fkey\" on \"WorkoutTemplateExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutTemplateExercise_exerciseId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutTemplateExercise\"\nADD CONSTRAINT \"WorkoutTemplateExercise_exerciseId_fkey\"\nFOREIGN KEY (\"exerciseId\")\nREFERENCES \"public\".\"Exercise\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutTemplateExercise_exerciseId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_exerciseId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\"",
+          "f",
+          "[\"exerciseId\"]",
+          "\"public\".\"Exercise\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.WorkoutTemplateExercise.WorkoutTemplateExercise_templateId_fkey",
+    "label": "Add foreign key \"WorkoutTemplateExercise_templateId_fkey\" on \"WorkoutTemplateExercise\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "WorkoutTemplateExercise_templateId_fkey",
+        "table": "WorkoutTemplateExercise"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"WorkoutTemplateExercise_templateId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"WorkoutTemplateExercise_templateId_fkey\" on \"WorkoutTemplateExercise\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"WorkoutTemplateExercise_templateId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutTemplateExercise\"\nADD CONSTRAINT \"WorkoutTemplateExercise_templateId_fkey\"\nFOREIGN KEY (\"templateId\")\nREFERENCES \"public\".\"WorkoutTemplate\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"WorkoutTemplateExercise_templateId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "WorkoutTemplateExercise_templateId_fkey",
+          "public",
+          "\"public\".\"WorkoutTemplateExercise\"",
+          "f",
+          "[\"templateId\"]",
+          "\"public\".\"WorkoutTemplate\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

@@ -6,30 +6,41 @@ Mobile-first personal strength-training tracker for `fit.kir-it.de`. It includes
 
 - React + TypeScript + Vite PWA
 - Express REST API with Zod validation and JWT authentication
-- Plesk-managed PostgreSQL + Prisma migrations
+- PostgreSQL 15 + Prisma 8 migrations
 - Docker Compose
 
 The domains are separated in the data model (`workouts`, `body weight`, machines and future modules) so nutrition and other health modules can be added without coupling them to workout sessions. Workout records snapshot template settings and names so historical data stays correct when programs change.
 
 ## Local development
 
-1. Copy `.env.example` to `.env` and set strong values.
-2. Start PostgreSQL: `docker compose up -d db`.
-3. Use Node.js 22.12+ on the 22.x line or Node.js 24+. Install dependencies and generate Prisma Client with `npm ci && npm exec -w @kir-fit/api -- prisma generate`.
-4. Run migrations and seed: `npm run db:migrate && npm run db:seed`.
-5. Start API and web app in separate terminals: `npm run dev -w @kir-fit/api` and `npm run dev -w @kir-fit/web`.
+1. Copy `.env.example` to `.env` and set strong values. Use an isolated development database.
+2. Start the optional PostgreSQL 15 service with `docker compose --profile local-db up -d --wait db`. It uses the separate `fit_pg15_data` volume. Keep any older PostgreSQL volume intact.
+3. For host commands, set the host and port in `DATABASE_URL` to `127.0.0.1:5432`. For the Compose app and seed containers use `db:5432`. Use the `public` schema.
+4. Use Node.js 22.18+ on the 22 line, 24.11+ on the 24 line, or 26+. Run `npm ci`. The Prisma 8 contract is checked in.
+5. For an empty database run `npm run db:migrate && npm run db:seed`. For an existing Fit database follow the adoption procedure below first.
+6. Start the API and web app in separate terminals with `npm run dev -w @kir-fit/api` and `npm run dev -w @kir-fit/web`.
 
-For the production-shaped setup:
+To run the application in Compose with the local database, use the container address above and run the following commands after step 2.
 
 ```bash
-cp .env.example .env
-# edit .env
-docker compose up -d db
 docker compose run --rm seed
 docker compose up -d app
 ```
 
-Open `http://localhost:3210`. Uploaded images and PostgreSQL data live in named Docker volumes.
+Open `http://localhost:3210`. Uploaded images and local PostgreSQL data live in named Docker volumes.
+
+### Prisma 8 schema changes
+
+Edit `apps/api/prisma/schema.prisma` and run the following from the repository root against an isolated development database.
+
+```bash
+npm run db:emit -w @kir-fit/api
+npm exec -w @kir-fit/api -- prisma migration plan --name describe_change
+npm run db:migrate
+npm run db:verify -w @kir-fit/api
+```
+
+Review the plan before applying it. Include the emitted files in `apps/api/src/prisma/` and the migration, snapshots and ref in `apps/api/migrations/`. The SQL under `tests/prisma7/` only recreates the old schema in an empty CI database.
 
 ### Private nutrition photos
 
@@ -60,21 +71,29 @@ Google sign-in uses Google Identity Services. Create an OAuth 2.0 **Web applicat
 
 Without an account the app runs fully in guest mode. Workouts, history, exercise progress, body weight and nutrition entries are stored in browser `localStorage`; the UI permanently warns that browser-local data can be lost. Guest meal-photo analysis is rate-limited and isolated by IP plus an opaque device identifier. The browser saves the guest estimate automatically and copies the thumbnail locally before removing it from the server. The private structured result remains available for optional questions and free-text corrections until the original 24-hour expiry, a manual edit or deletion.
 
-Production uses `/opt/kir-fit/repo`, a root-owned `.env`, Docker Compose for the application, the PostgreSQL server managed by Plesk, and a Plesk/nginx reverse proxy to `127.0.0.1:3210`. The Compose network has a fixed private subnet so PostgreSQL can grant narrowly scoped access only to the Fit database user. The old containerized database remains behind the `legacy-db` profile for rollback and is not started during normal deploys. GitHub Actions runs type checks, tests, a production build and a Docker build before invoking `deploy/deploy.sh`. The script is locked, migrates before startup, seeds idempotently, restarts only the app stack, and checks the local health endpoint. CI then checks the public HTTPS endpoint.
+Production uses `/opt/kir-fit/repo`, a root-owned `.env`, Docker Compose for the application and a Plesk/nginx reverse proxy to `127.0.0.1:3210`. Only Fit moves to PostgreSQL 15. Use the existing **15/main** cluster at **`172.29.21.1:5433`** from the Compose network. Keep the Fit database name, restricted Fit role and `public` schema in `DATABASE_URL`. Both app and seed use this value. The local Compose database stays off during deployment.
+
+### One-time adoption of an existing Fit database
+
+Before the first Prisma 8 deployment, pause Fit writes and verify a restorable backup. If Fit still resides on the previous cluster, restore only the Fit database on `15/main`. Preserve the source and verify the restored data and ownership. Leave other databases and services in place.
+
+Confirm that the target contains the existing Fit tables through `20261212214500_workout_order_reset` and that the Fit role can create the Prisma metadata schemas in its database. Point the deployment configuration at this target. With the new image built, run the following once **before the ordinary seed or app startup**, from the repository directory. The explicit commands override the seed service's default command.
+
+```bash
+docker compose run --rm seed npm exec -w @kir-fit/api -- prisma db sign --no-advance-ref
+docker compose run --rm seed npm run db:migrate
+docker compose run --rm seed npm run db:verify -w @kir-fit/api
+```
+
+Signing verifies the existing schema and records its contract. The initial migration should then report no operations. Keep `_prisma_migrations` and all application rows. Stop on schema differences or unexpected operations and reconcile the discrepancy before cutover. Never reset an existing database or replay the historical SQL against it. Empty installations use `db:migrate` directly and skip signing.
+
+### Normal deployment
+
+GitHub Actions checks the emitted contract, both migration paths on PostgreSQL 15, lint, tests, production build and Docker build. On a successful main push it invokes `deploy/deploy.sh`. The script takes a deployment lock, builds the images, runs the seed service (migrate then seed), starts only the app and checks local health. The app also runs pending migrations before launching the API. CI checks the public HTTPS endpoint.
 
 ## Reliability notes
 
-- Docker and PostgreSQL are enabled at boot; the application uses Docker's
-  `unless-stopped` restart policy. `deploy/install-boot-order.sh` installs a
-  systemd drop-in ordering the Plesk PostgreSQL 13/main cluster after Docker.
-  PostgreSQL binds to `172.29.21.1`, which only exists after Docker restores the
-  Compose bridge. Without this ordering PostgreSQL can start on localhost only
-  and Fit will repeatedly fail with Prisma `P1001`. The installer is idempotent
-  and runs on each deployment, without restarting the shared database. For an
-  existing affected boot, install it and restart `postgresql@13-main.service`
-  once, then restart only the Fit app; this briefly reconnects other users of
-  the shared cluster. Verify `172.29.21.1:5432` is listening and the public
-  `/api/health` returns HTTP 200. Do not expose PostgreSQL on all interfaces.
+- Docker and PostgreSQL are enabled at boot. The app uses Docker's `unless-stopped` restart policy. The idempotent `deploy/install-boot-order.sh` installs a drop-in for `postgresql@15-main.service` so Docker restores the Compose bridge before PostgreSQL binds to `172.29.21.1`. It reloads systemd without restarting the cluster. Verify that `172.29.21.1:5433` is listening and the public `/api/health` returns HTTP 200. Restrict PostgreSQL access to the Fit role and database from the application subnet. Do not expose PostgreSQL on all interfaces.
 - Every session and set mutation has a client UUID, making retries idempotent.
 - The active session is restored on reload.
 - A new workout lists exercises by the first logged set in the most recent

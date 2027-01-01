@@ -1,16 +1,17 @@
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import postgres from "@prisma/orm-postgres/runtime";
+import { contractFromJson } from "@prisma/orm-postgres/static";
+import type { Contract } from "./prisma/contract.d.js";
+import contractJson from "./prisma/contract.json" with { type: "json" };
 import "./env.js";
 
 const url = URL.parse(process.env.DATABASE_URL ?? "");
 if (!url || !["postgres:", "postgresql:"].includes(url.protocol))
   throw new Error("DATABASE_URL must be a PostgreSQL connection URL");
+if ((url.searchParams.get("schema") ?? "public") !== "public")
+  throw new Error("Fit requires the public schema in its dedicated database");
 
-const schema = url.searchParams.get("schema") ?? "public";
-// Prisma qualifies model queries, but the workout row locks use raw SQL.
-// Quote the identifier for search_path and escape pg's startup option separators.
-const identifier = schema.replaceAll('"', '""').replace(/[\\\s]/g, "\\$&");
-const options = url.searchParams.get("options") ?? "";
-url.searchParams.set("options", `${options} -c search_path="${identifier}"`.trim());
-const adapter = new PrismaPg({ connectionString: url.href }, { schema });
-export const prisma = new PrismaClient({ adapter });
+export const db = postgres({
+  contract: contractFromJson<Contract>(contractJson),
+  url: url.href,
+});
+export type Database = typeof db;

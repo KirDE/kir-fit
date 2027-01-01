@@ -1,10 +1,10 @@
 type HistoryWorkout = {
   id: string;
-  template?: { name: string };
+  template?: { name: string } | null;
   startedAt: Date | string;
   finishedAt?: Date | string | null;
   exercises: {
-    exercise: { id: string; nameEn: string };
+    exercise: { id: string; nameEn: string } | null;
     customName?: string | null;
     measurementUnit: string;
     sets: {
@@ -27,8 +27,8 @@ export function exportWorkout(workout: HistoryWorkout) {
     exercises: workout.exercises
       .filter((entry) => entry.sets.length)
       .map(({ exercise, customName, measurementUnit, sets }) => ({
-        exerciseId: exercise.id,
-        name: exercise.nameEn,
+        exerciseId: exercise?.id ?? null,
+        name: exercise?.nameEn ?? null,
         customName: customName ?? null,
         measurementUnit,
         sets: sets.map(({ setNumber, weight, reps, rir, completedAt }) => ({

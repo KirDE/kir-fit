@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
 import type { Request, Response } from "express";
-import { Prisma } from "@prisma/client";
+import { BigNumber } from "@prisma/orm-postgres/runtime";
 
 const db = vi.hoisted(() => ({
   exercise: vi.fn(),
@@ -12,14 +12,29 @@ const db = vi.hoisted(() => ({
   transaction: vi.fn(),
 }));
 vi.mock("./database.js", () => ({
-  prisma: { $transaction: db.transaction, $disconnect: vi.fn() },
+  db: { transaction: db.transaction, close: vi.fn() },
 }));
 
-const tx = {
-  workoutExercise: { findFirstOrThrow: db.exercise, update: db.updateExercise },
-  workoutSet: { findUnique: db.findSet, create: db.createSet },
-  workoutTemplateExercise: { updateMany: db.updateTemplate },
-};
+const tx = { orm: { public: {
+  WorkoutExercise: {
+    where: (where: object) => ({
+      where: (filter: (row: unknown) => unknown) => ({
+        include: () => ({firstOrThrow: () => db.exercise({
+          where: {...where, session: filter({session: {some: (condition: object) => condition}})},
+          include: {session: true},
+        })}),
+      }),
+      updateFirst: (data: object) => db.updateExercise({where, data}),
+    }),
+  },
+  WorkoutSet: {
+    where: (where: object) => ({first: () => db.findSet(where)}),
+    create: db.createSet,
+  },
+  WorkoutTemplateExercise: {
+    where: (where: object) => ({updateAll: (data: object) => db.updateTemplate({where, data})}),
+  },
+} } };
 const originalMutation = "00000000-0000-4000-8000-000000000001";
 const newMutation = "00000000-0000-4000-8000-000000000002";
 const payload = {
@@ -27,12 +42,10 @@ const payload = {
   weight: 20, reps: 10, rir: null, clientMutationId: newMutation,
 };
 const persisted = {
-  ...payload, id: "saved-set", weight: new Prisma.Decimal("20.00"),
+  ...payload, id: "saved-set", weight: new BigNumber("20.00"),
   clientMutationId: originalMutation,
 };
-const uniqueError = () => new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-  code: "P2002", clientVersion: "6.12.0",
-});
+const uniqueError = () => Object.assign(new Error("Unique constraint failed"), {sqlState:"23505"});
 
 describe("authenticated set reconciliation", () => {
   const secret = "workout-sets-test-secret-at-least-32-characters";
@@ -53,13 +66,13 @@ describe("authenticated set reconciliation", () => {
     db.exercise.mockResolvedValue({
       id: "exercise", exerciseId: "catalog-exercise", session: { templateId: "template" },
     });
-    db.findSet.mockImplementation(async ({ where }) => records.find((set) =>
+    db.findSet.mockImplementation(async (where) => records.find((set) =>
       where.clientMutationId
         ? set.clientMutationId === where.clientMutationId
-        : set.workoutExerciseId === where.workoutExerciseId_setNumber.workoutExerciseId &&
-          set.setNumber === where.workoutExerciseId_setNumber.setNumber,
+        : set.workoutExerciseId === where.workoutExerciseId &&
+          set.setNumber === where.setNumber,
     ) ?? null);
-    db.createSet.mockImplementation(async ({ data }) => {
+    db.createSet.mockImplementation(async (data) => {
       const set = { ...data, id: "created-set" };
       records.push(set);
       return set;
@@ -166,7 +179,7 @@ describe("authenticated set reconciliation", () => {
     expectNoWrites();
   });
 
-  it.each(["slot", "mutation", "conflict"])("reconciles a P2002 race on %s in a fresh transaction", async (kind) => {
+  it.each(["slot", "mutation", "conflict"])("reconciles a 23505 race on %s in a fresh transaction", async (kind) => {
     const winner = {
       ...persisted,
       ...(kind === "mutation" ? { clientMutationId: newMutation } : {}),
@@ -199,11 +212,11 @@ describe("authenticated set reconciliation", () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(db.updateExercise).toHaveBeenCalledWith({
       where: { id: "exercise" },
-      data: { lastWeight: new Prisma.Decimal(20), lastReps: 10, lastRir: null },
+      data: { lastWeight: new BigNumber(20), lastReps: 10, lastRir: null },
     });
     expect(db.updateTemplate).toHaveBeenCalledWith({
       where: { templateId: "template", exerciseId: "catalog-exercise" },
-      data: { lastWeight: new Prisma.Decimal(20), lastReps: 10, lastRir: null },
+      data: { lastWeight: new BigNumber(20), lastReps: 10, lastRir: null },
     });
     expect((await post()).status).toBe(201);
     expect(db.createSet).toHaveBeenCalledTimes(1);
@@ -215,9 +228,7 @@ describe("authenticated set reconciliation", () => {
     db.createSet.mockRejectedValueOnce(uniqueError());
     db.exercise.mockResolvedValueOnce({
       id: "exercise", exerciseId: "catalog-exercise", session: { templateId: "template" },
-    }).mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Not found", {
-      code: "P2025", clientVersion: "6.12.0",
-    }));
+    }).mockRejectedValueOnce(Object.assign(new Error("Not found"), {code:"RUNTIME.NO_ROWS"}));
 
     expect((await post()).status).toBe(404);
     expect(db.transaction).toHaveBeenCalledTimes(2);
@@ -236,9 +247,7 @@ describe("authenticated set reconciliation", () => {
 
   it("requires the owned exercise to remain in the active session even for duplicates", async () => {
     records = [persisted];
-    db.exercise.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("Not found", {
-      code: "P2025", clientVersion: "6.12.0",
-    }));
+    db.exercise.mockRejectedValue(Object.assign(new Error("Not found"), {code:"RUNTIME.NO_ROWS"}));
     expect((await post()).status).toBe(404);
     expect(db.findSet).not.toHaveBeenCalled();
     expectNoWrites();

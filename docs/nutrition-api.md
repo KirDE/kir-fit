@@ -121,14 +121,12 @@ boundaries.
 
 ## Migration and rollback
 
-Migration `20260903113000_nutrition_core` is restricted to PostgreSQL 13
-syntax and has been smoke-tested on PostgreSQL 13. Before production deploy,
-take a `pg_dump --format=custom` backup and verify it with `pg_restore --list`.
+The Prisma 8 baseline includes the nutrition tables and check constraints from
+`20260903113000_nutrition_core`. Follow the [Fit adoption procedure](../README.md#one-time-adoption-of-an-existing-fit-database)
+for the existing PostgreSQL 15 cluster (`15/main`, port `5433`). Before production
+cutover, take a Fit-only `pg_dump --format=custom` backup and verify it with
+`pg_restore --list`. Preserve the private nutrition photo volume alongside it.
 
-The safe rollback after production writes is restoring that backup, because a
-schema-only reverse migration would destroy nutrition entries. In a disposable
-or confirmed-empty environment, reverse in dependency order by dropping
-`NutritionClarification`, `NutritionAnalysis`, `NutritionPhoto`,
-`NutritionItem`, and `NutritionEntry`, then remove the three new `User`
-columns and their check constraints. Never run that destructive reversal when
-nutrition data may need to be retained.
+If rollback is needed, pause writes and reconcile any records saved since the
+backup before switching back. Keep the original data and photo storage intact.
+Do not drop nutrition tables, columns or constraints to roll back the ORM.

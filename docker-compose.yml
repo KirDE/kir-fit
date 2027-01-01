@@ -1,14 +1,15 @@
 services:
   db:
-    image: postgres:17-alpine
-    profiles: [legacy-db]
+    image: postgres:15-alpine
+    profiles: [local-db]
     restart: unless-stopped
+    ports: ["127.0.0.1:5432:5432"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - fit_pg15_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -53,10 +54,10 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       APP_USERNAME: ${APP_USERNAME}
       APP_PASSWORD: ${APP_PASSWORD}
-    command: ["sh","-c","npm exec -w @kir-fit/api -- prisma migrate deploy --schema prisma/schema.prisma && npm exec -w @kir-fit/api -- tsx prisma/seed.ts"]
+    command: ["sh","-c","npm run db:migrate && npm run db:seed"]
     networks: [internal]
 volumes:
-  postgres_data:
+  fit_pg15_data:
   uploads:
   nutrition_private:
   analysis_logs:
