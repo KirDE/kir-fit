@@ -671,6 +671,7 @@ app.get(
     res.json({
       displayName: u.displayName,
       nextWorkout,
+      templates: program?.templates.map(({ id, name }) => ({ id, name })) ?? [],
       template: template
         ? {
             id: template.id,

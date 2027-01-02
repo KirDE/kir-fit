@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Workout } from "./main";
+import { App, Workout } from "./main";
 import { ExerciseGuide } from "./ExerciseGuide";
 import { guestApi } from "./guest";
 import { queue } from "./offline";
@@ -17,6 +17,40 @@ describe("active workout menu", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("starts the only available workout without showing an alternative", async () => {
+    const planned = (await guestApi("/dashboard")).template;
+    render(<App />);
+    const start = await screen.findByRole("button", { name: "Start workout" });
+    expect(screen.queryByLabelText("Start another workout")).toBeNull();
+    fireEvent.click(start);
+    await screen.findByLabelText("Workout menu");
+    expect((await guestApi("/workouts/active")).templateId).toBe(planned.id);
+  });
+
+  it("starts an unassigned workout without changing the schedule and resumes it without the picker", async () => {
+    const { templates, assignments } = await guestApi("/settings/program");
+    const created = await guestApi("/settings/workouts", {
+      method: "POST",
+      body: JSON.stringify({ name: "Upper", exercises: [templates[0].exercises[0]] }),
+    });
+    const { unmount } = render(<App />);
+    fireEvent.click(await screen.findByLabelText("Start another workout"));
+    expect(screen.queryByRole("button", { name: templates[0].name })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Upper" }));
+    await screen.findByLabelText("Workout menu");
+    const active = await guestApi("/workouts/active");
+    expect(active.templateId).toBe(created.templates[1].id);
+    expect((await guestApi("/settings/program")).assignments).toEqual(assignments);
+
+    unmount();
+    render(<App />);
+    const resume = await screen.findByRole("button", { name: "Continue workout" });
+    expect(screen.queryByLabelText("Start another workout")).toBeNull();
+    fireEvent.click(resume);
+    await screen.findByLabelText("Workout menu");
+    expect((await guestApi("/workouts/active")).id).toBe(active.id);
   });
 
   it("can continue and finish an archived plan's active workout but cannot restart it", async () => {
