@@ -146,6 +146,19 @@
   height: 21px;
   font-size: 0.7rem;
 }
+.exercise-video {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.exercise-video svg {
+  flex-shrink: 0;
+}
 .image-lightbox {
   position: fixed;
   inset: 0;

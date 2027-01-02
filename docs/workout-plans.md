@@ -43,8 +43,9 @@ Settings contains a named workout editor (create/name, equipment, order,
 sets/reps/rest/increment/unit) and one workout/rest-day selector per weekday.
 Machine labels follow the separately configured equipment-name language; other
 UI text follows the app language. Both editors share the [exercise picker](exercise-catalog.md)
-for 23 Life Fitness Insignia and 28 Technogym Selection 900 machines. Plans
-can mix series and replace a machine with a matching model of the other brand.
+for 23 Life Fitness Insignia machines, 28 Technogym Selection 900 machines and
+48 BodyCraft XPress movements. Plans can mix series. Replacement is available
+for mapped Insignia and Selection 900 alternatives.
 
 Leg Curl is renamed Seated Leg Curl with the same `leg-curl` identifier; history,
 settings and image paths remain linked. Localised labels reflect the seated model.

@@ -1,5 +1,5 @@
 import catalog from "../../api/prisma/exercise-catalog.json";
-import { catalogImage } from "../../api/prisma/catalog";
+import { catalogImage, hasCatalogImage } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
 import { exportWorkout } from "../../api/src/history-export";
 const STORAGE = "kirfit_guest_data_v1";
@@ -149,7 +149,9 @@ const exercises = [
   machines: [],
 }));
 exercises.push(...catalog.optionalExercises.map((entry) => ({
-  ...entry, images: [catalogImage(entry.id, entry.nameEn)], machines: [],
+  ...entry,
+  images: hasCatalogImage(entry.id) ? [catalogImage(entry.id, entry.nameEn)] : [],
+  machines: [],
 })));
 
 type GuestPlan = { id: string; name: string; exercises: any[]; orderChangedAt?: string };

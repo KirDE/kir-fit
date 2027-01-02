@@ -3,7 +3,7 @@ import { required } from "../src/queries.js";
 import { db } from "../src/database.js";
 import bcrypt from "bcryptjs";
 import catalog from "./exercise-catalog.json" with { type: "json" };
-import { catalogImage } from "./catalog.js";
+import { catalogImage, hasCatalogImage } from "./catalog.js";
 
 const exercises = [
   [
@@ -280,12 +280,13 @@ async function main() {
   }
   // Catalogue additions are opt-in only; never insert them into templates.
   for (const entry of catalog.optionalExercises) {
-    const imageData = catalogImage(entry.id, entry.nameEn);
     const data = {
       ...entry,
       defaultIncrement: new BigNumber(entry.defaultIncrement),
     };
     await db.orm.public.Exercise.upsert({ create: data, update: data });
+    if (!hasCatalogImage(entry.id)) continue;
+    const imageData = catalogImage(entry.id, entry.nameEn);
     const image = await db.orm.public.ExerciseImage.where({
       exerciseId: entry.id,
       isPrimary: true,

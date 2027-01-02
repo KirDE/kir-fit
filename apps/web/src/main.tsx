@@ -57,6 +57,7 @@ import type { Exercise, Session, WorkoutExercise } from "./types";
 import { Nutrition, NutritionDashboardCard } from "./Nutrition";
 import { series } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
+import { ExerciseGuide, ExerciseVideoLink } from "./ExerciseGuide";
 import { ExercisePicker } from "./ExercisePicker";
 import { WorkoutPlans } from "./WorkoutPlans";
 import "./styles.css";
@@ -127,39 +128,6 @@ const localizedWeekdays = () => {
     abbreviation: abbreviations[value],
   }));
 };
-const localizedDescription = (e: Exercise) =>
-  getLanguage() === "ru"
-    ? e.descriptionRu || e.description
-    : getLanguage() === "de"
-      ? e.descriptionDe || e.description
-      : e.description;
-const localizedInstructions = (e: Exercise) =>
-  getLanguage() === "ru"
-    ? e.instructionsRu || e.instructions
-    : getLanguage() === "de"
-      ? e.instructionsDe || e.instructions
-      : e.instructions;
-const localizedTargets = (xs: string[]) =>
-  getLanguage() === "ru"
-    ? xs.map(
-        (x) =>
-          (
-            ({
-              Quadriceps: "Квадрицепсы",
-              Glutes: "Ягодичные",
-              Hamstrings: "Задняя поверхность бедра",
-              Chest: "Грудные",
-              Triceps: "Трицепс",
-              "Front delts": "Передние дельты",
-              Lats: "Широчайшие",
-              Biceps: "Бицепс",
-              "Upper back": "Верх спины",
-              "Mid back": "Средняя часть спины",
-              Shoulders: "Плечи",
-            }) as Record<string, string>
-          )[x] || x,
-      )
-    : xs;
 function App() {
   const [authed, setAuthed] = useState(!!token() || isGuest());
   const [view, setView] = useState<View>("home");
@@ -1400,9 +1368,8 @@ function ExerciseCard({
           <>
             <h2>{ex.customName || localizedName(ex.exercise)}</h2>
             <span className="machine-series">{series(ex.exercise.id)}</span>
-            <h3>{tr("technique")}</h3>
-            <p>{localizedDescription(ex.exercise)}</p>
-            <p>{localizedInstructions(ex.exercise)}</p>
+            {(ex.exercise.description || ex.exercise.instructions) && <h3>{tr("technique")}</h3>}
+            <ExerciseGuide exercise={ex.exercise} />
           </>
         }
       />
@@ -1419,6 +1386,7 @@ function ExerciseCard({
           <h1>{ex.customName || localizedName(ex.exercise)}</h1>
           <span className="machine-series">{series(ex.exercise.id)}</span>
           {ex.customName && <h2>{localizedName(ex.exercise)}</h2>}
+          <ExerciseVideoLink id={ex.exercise.id} />
         </div>
         <button
           type="button"
@@ -2453,11 +2421,7 @@ function Admin({ logout }: { logout: () => void }) {
               <span className="machine-series">{series(e.id)}</span>
             </div>
           </summary>
-          <p>{localizedDescription(e)}</p>
-          <p>
-            <b>{tr("targets")}:</b>{" "}
-            {localizedTargets(e.targetMuscles).join(", ")}
-          </p>
+          <ExerciseGuide exercise={e} />
           <button
             type="button"
             className="primary catalog-add-button"

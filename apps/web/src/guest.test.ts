@@ -236,10 +236,10 @@ describe("optional catalogue machines", () => {
     expect(await guestApi("/settings/program")).toEqual(plans);
   });
 
-  it("lists all 51 models but keeps each fresh workout at the original eight", async () => {
+  it("lists all 99 catalogue entries but keeps each fresh workout at the original eight", async () => {
     values.clear();
     const catalogue: any[] = await guestApi("/exercises");
-    expect(catalogue).toHaveLength(51);
+    expect(catalogue).toHaveLength(99);
     const active: any = await guestApi("/workouts/start", { method: "POST" });
     expect(active.exercises).toHaveLength(8);
     const extra = catalogue.find((entry) => entry.id === "pectoral-fly-rear-deltoid");
