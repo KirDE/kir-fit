@@ -129,9 +129,14 @@ const localizedWeekdays = () => {
     abbreviation: abbreviations[value],
   }));
 };
-function App() {
+export function App() {
   const [authed, setAuthed] = useState(!!token() || isGuest());
   const [view, setView] = useState<View>("home");
+  const [workoutTemplateId, setWorkoutTemplateId] = useState<string>();
+  const openWorkout = (templateId?: string) => {
+    setWorkoutTemplateId(templateId);
+    setView("workout");
+  };
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
     discardWorkoutFinishes();
@@ -159,14 +164,14 @@ function App() {
       <main>
         {view === "home" && (
           <Dashboard
-            start={() => setView("workout")}
+            start={openWorkout}
             settings={() => setView("admin")}
             weight={() => setView("progress")}
             nutrition={() => setView("nutrition")}
           />
         )}{" "}
-        {view === "workout" && <Workout done={() => setView("home")} />}{" "}
-        {view === "history" && <History resume={() => setView("workout")} />}{" "}
+        {view === "workout" && <Workout templateId={workoutTemplateId} done={() => setView("home")} />}{" "}
+        {view === "history" && <History resume={() => openWorkout()} />}{" "}
         {view === "nutrition" && <Nutrition />}{" "}
         {view === "progress" && <Progress />}{" "}
         {view === "admin" && (
@@ -489,13 +494,15 @@ function Login({ done }: { done: () => void }) {
     </div>
   );
 }
+type WorkoutOption = { id: string; name: string };
+
 function Dashboard({
   start,
   settings,
   weight,
   nutrition,
 }: {
-  start: () => void;
+  start: (templateId?: string) => void;
   settings: () => void;
   weight: () => void;
   nutrition: () => void;
@@ -510,6 +517,10 @@ function Dashboard({
   if (!d) return <Loading />;
   const next = d.nextWorkout && new Date(`${String(d.nextWorkout).slice(0, 10)}T12:00:00`);
   const nextDay = next && localizedWeekdays().find((day) => day.value === next.getDay())?.name;
+  const templates: WorkoutOption[] = d.templates ?? [];
+  const alternatives = d.hasActiveWorkout || !d.template
+    ? []
+    : templates.filter((template) => template.id !== d.template.id);
   return (
     <section>
       <Header title="Kir Fit" />
@@ -523,10 +534,25 @@ function Dashboard({
           </p>
         </> : !d.hasActiveWorkout && <p>{tr("noWorkoutPlans")}</p>}
         {d.hasActiveWorkout || d.template ? (
-          <button className="primary big" onClick={start}>
-            <Dumbbell />
-            {tr(d.hasActiveWorkout ? "continueWorkout" : "startWorkout")}
-          </button>
+          <div className="workout-start">
+            <button className="primary big" onClick={() => start(d.hasActiveWorkout ? undefined : d.template.id)}>
+              <Dumbbell />
+              {tr(d.hasActiveWorkout ? "continueWorkout" : "startWorkout")}
+            </button>
+            {alternatives.length > 0 && (
+              <DismissibleMenu className="workout-menu">
+                <summary aria-label={tr("startOtherWorkout")}><Ellipsis /></summary>
+                <div>
+                  <strong>{tr("startOtherWorkout")}</strong>
+                  {alternatives.map((template) => (
+                    <button type="button" key={template.id} onClick={() => start(template.id)}>
+                      <Dumbbell /> {template.name}
+                    </button>
+                  ))}
+                </div>
+              </DismissibleMenu>
+            )}
+          </div>
         ) : (
           <button className="primary big" onClick={settings}><Settings /> {tr("settings")}</button>
         )}
@@ -602,7 +628,7 @@ function DismissibleMenu({ children, className, menuRef }: {
       ref.current?.removeAttribute("open");
   }}>{children}</details>;
 }
-export function Workout({ done }: { done: () => void }) {
+export function Workout({ done, templateId }: { done: () => void; templateId?: string }) {
   const workoutMenuRef = useRef<HTMLDetailsElement>(null);
   const pendingSetSaves = useRef(new Set<Promise<void>>());
   const removalInFlight = useRef(false);
@@ -627,20 +653,20 @@ export function Workout({ done }: { done: () => void }) {
     api("/workouts/active").then(async (active) => {
       if (active) setS(active);
       else {
-        const dashboard = await api("/dashboard");
-        if (!dashboard.template) return setS(null);
+        const selectedId = templateId ?? (await api("/dashboard")).template?.id;
+        if (!selectedId) return setS(null);
         setS(
           await api("/workouts/start", {
             method: "POST",
             body: JSON.stringify({
-              templateId: dashboard.template.id,
+              templateId: selectedId,
               clientMutationId: uuid(),
             }),
           }),
         );
       }
     }).catch(() => setS(null));
-  }, []);
+  }, [templateId]);
   useEffect(() => {
     if (restTimer === null) return;
     const syncClock = () => {

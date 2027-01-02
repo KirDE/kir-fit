@@ -863,6 +863,45 @@
 .workout-menu button svg {
   width: 18px;
 }
+.workout-start {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin-top: 22px;
+}
+.workout-start .primary.big {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  padding-inline: 10px;
+}
+.workout-start svg {
+  flex-shrink: 0;
+}
+.workout-start .workout-menu {
+  position: static;
+}
+.workout-start summary {
+  width: 54px;
+  height: 62px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.workout-start .workout-menu > div {
+  top: calc(100% + 6px);
+  width: min(100%, 340px);
+  max-height: 40dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.workout-start .workout-menu strong {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+.workout-start .workout-menu button:is(:hover, :focus-visible) {
+  background: var(--panel2);
+}
 
 .exercise-title h1 {
   overflow: hidden;

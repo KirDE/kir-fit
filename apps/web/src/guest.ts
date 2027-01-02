@@ -279,11 +279,12 @@ export async function guestApi(path: string, init: RequestInit = {}) {
   if (path === "/dashboard") {
     const last = state.sessions.filter((s) => s.status === "completed").at(-1);
     const current = state.weights.at(-1)?.weight;
+    const available = plans();
     return {
       nextWorkout: state.assignments.length ? nextDay(state.preferredWeekdays) : null,
+      templates: available.map(({ id, name }) => ({ id, name })),
       template: (() => {
         const day = new Date(nextDay(state.preferredWeekdays)).getDay();
-        const available = plans();
         const template = available.find((item) => item.id === state.assignments.find((entry) => entry.weekday === day)?.templateId) || available[0];
         if (!template) return null;
         return { id: template.id, name: template.name, exerciseCount: template.exercises.length };

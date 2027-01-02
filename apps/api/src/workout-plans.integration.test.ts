@@ -62,6 +62,12 @@ sortOrder: 1})});
     expect(result.status).toBe(201); planId = result.body.templates.find((t: any) => t.name === "Upper").id;
     expect(result.body.templates.find((t: any) => t.id === defaultId).exercises).toHaveLength(1);
     expect(result.body.assignments.map((day: any) => day.templateId)).toEqual([defaultId, defaultId]);
+    const dashboard = await get("/api/dashboard");
+    expect(dashboard.body.templates).toHaveLength(2);
+    expect(dashboard.body.templates).toEqual(expect.arrayContaining([
+      { id: defaultId, name: "Default" },
+      { id: planId, name: "Upper" },
+    ]));
     expect((await post("/api/settings/workouts").send({ name: "upper", exercises: [entry(machineIds[1])] })).status).toBe(409);
     expect((await post("/api/settings/workouts").send({ name: "Empty", exercises: [] })).status).toBe(400);
   });
@@ -152,7 +158,7 @@ sortOrder: 1})});
     expect(archived.archived).toBe(true);
     expect(await createStarterTemplateIfMissing(api.db, archived.programId)).toBeNull();
     const dashboard = await client.get("/api/dashboard").set("Authorization", owner);
-    expect(dashboard.body).toMatchObject({ template: null, nextWorkout: null });
+    expect(dashboard.body).toMatchObject({ template: null, templates: [], nextWorkout: null });
     expect((await start()).status).toBe(404);
     expect((await start(current.id)).status).toBe(404);
     const draft = { name: "default", exercises: [entry(machineIds[1])] };
