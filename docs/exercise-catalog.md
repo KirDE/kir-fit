@@ -10,7 +10,12 @@ and Russian. The 42 illustrated exercises in `XpressPoster.pdf` have setup and
 movement instructions in all three languages. The four other poster movements
 and two additions from `videos.pdf` have no written instructions. Muscle lists
 follow the poster where provided.
-XPress uses the app's fallback icon until an image is supplied.
+
+The catalogue uses 42 exercise photos from the poster, including distinct
+forehand and backhand sequences. Three stills from `videos.pdf` cover Standing
+Calf Raise, Bowling and Baseball Throw. Baseball Bat Swing, Football Throw and
+Hockey Slap Shot keep the fallback icon. The seed and guest mode use the same
+image paths and captions.
 
 The workout card, technique view and Settings catalogue link to BODYCRAFT
 demonstrations by exercise ID via `apps/web/src/exerciseVideos.json`. The
