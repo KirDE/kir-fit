@@ -2,6 +2,7 @@ import type { Express, Request, RequestHandler, Response } from "express";
 import type { Database } from "./database.js";
 import { BigNumber } from "@prisma/orm-postgres/runtime";
 import { programs, required } from "./queries.js";
+import { loadSettings } from "./exercise-load.js";
 import { z } from "zod";
 
 const exercisesSchema = z
@@ -14,9 +15,10 @@ const exercisesSchema = z
         maxReps: z.number().int().min(1).max(100),
         restSeconds: z.number().int().min(30).max(600),
         increment: z.number().positive().max(100),
-        measurementUnit: z.enum(["kg", "units"]).default("kg"),
+        measurementUnit: z.enum(["kg", "units"]).optional(),
       })
-      .refine((e) => e.minReps <= e.maxReps),
+      .refine((e) => e.minReps <= e.maxReps)
+      .transform((e) => ({ ...e, ...loadSettings(e.exerciseId, e.increment, e.measurementUnit) })),
   )
   .min(1)
   .max(50)
@@ -68,6 +70,30 @@ export function registerWorkoutPlanRoutes(
     asyncRoute(async (req, res) =>
       res.json(serializeProgram(await programFor(userId(req)))),
     ),
+  );
+  app.delete(
+    "/api/settings/workouts/:id",
+    auth,
+    asyncRoute(async (req, res) => {
+      const uid = userId(req);
+      const templateId = String(req.params.id);
+      const updated = await db.transaction(async (tx) => {
+        // Serialize with schedule edits and plan creation, including name reuse.
+        const program = await tx.orm.public.WorkoutProgram.where({ userId: uid, active: true })
+          .forUpdate().firstOrThrow();
+        const programId = program.id;
+        await required(tx.orm.public.WorkoutTemplate.where({
+          id: templateId, programId, archived: false,
+        }).updateFirst({ archived: true }));
+        await tx.orm.public.WorkoutDayAssignment.where({ programId, templateId }).deleteAndCount();
+        const remaining = await tx.orm.public.WorkoutDayAssignment.where({ programId })
+          .orderBy((day) => day.weekday.asc()).select("weekday").all();
+        return required(programs(tx).where({ id: programId }).updateFirst({
+          preferredWeekdays: remaining.map((day) => day.weekday),
+        }));
+      });
+      res.json(serializeProgram(updated));
+    }),
   );
   app.patch(
     "/api/settings/program",
@@ -154,6 +180,7 @@ export function registerWorkoutPlanRoutes(
               ? await tx.orm.public.WorkoutTemplate.where({
                   id: String(req.params.id),
                   programId: program.id,
+                  archived: false,
                 })
                   .include("exercises", (q) =>
                     q.orderBy((r) => r.sortOrder.asc()).select("exerciseId"),
@@ -165,6 +192,7 @@ export function registerWorkoutPlanRoutes(
               tx.raw.sql`
         SELECT id FROM "public"."WorkoutTemplate"
         WHERE "programId" = ${program.id} AND lower(name) = lower(${body.name})
+          AND NOT "archived"
           AND id <> ${current?.id ?? ""} LIMIT 1
       `
                 .returnsRow({ id: "pg/text@1" })

@@ -19,6 +19,7 @@ const tx = { orm: { public: {
   WorkoutExercise: {
     where: (where: object) => ({
       where: (filter: (row: unknown) => unknown) => ({
+        forUpdate: () => ({ firstOrThrow: async () => ({}) }),
         include: () => ({firstOrThrow: () => db.exercise({
           where: {...where, session: filter({session: {some: (condition: object) => condition}})},
           include: {session: true},
@@ -121,6 +122,23 @@ describe("authenticated set reconciliation", () => {
     expect(db.updateExercise).not.toHaveBeenCalled();
     expect(db.updateTemplate).not.toHaveBeenCalled();
   }
+
+  it.each([0, 1.5, 21])("rejects invalid XPress level %s", async (weight) => {
+    db.exercise.mockResolvedValue({
+      id: "exercise", exerciseId: "xpress-leg-press", measurementUnit: "units", session: { templateId: "template" },
+    });
+    expect((await post({ ...payload, weight })).status).toBe(400);
+    expectNoWrites();
+  });
+
+  it.each([["units", 1], ["units", 20], ["kg", 22.5]] as const)(
+    "accepts XPress %s load %s", async (measurementUnit, weight) => {
+      db.exercise.mockResolvedValue({
+        id: "exercise", exerciseId: "xpress-leg-press", measurementUnit, session: { templateId: "template" },
+      });
+      expect((await post({ ...payload, weight })).status).toBe(201);
+    },
+  );
 
   it("accepts an exact duplicate with a distinct mutation ID and preserves the original", async () => {
     records = [persisted];

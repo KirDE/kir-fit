@@ -241,6 +241,7 @@ model WorkoutTemplate {
   id             String                        @id(map: "WorkoutTemplate_pkey") @onCreate(cuid(2))
   programId      String
   name           String
+  archived       Boolean                       @default(false)
   orderChangedAt DateTime(storage: timestamp)?
   dayAssignments WorkoutDayAssignment[]
   sessions       WorkoutSession[]

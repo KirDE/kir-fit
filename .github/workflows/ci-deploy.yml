@@ -39,7 +39,7 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f "$migration"
           done
           psql -X -v ON_ERROR_STOP=1 -f tests/prisma7/before.sql
-          npm exec -w @kir-fit/api -- prisma db sign --no-advance-ref
+          npm exec -w @kir-fit/api -- prisma db sign --contract 20270101T1529_baseline --no-advance-ref
           npm run db:migrate
           npm run db:verify -w @kir-fit/api
           npm run db:seed

@@ -149,15 +149,10 @@
 .exercise-video {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  color: var(--accent);
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-underline-offset: 3px;
-}
-.exercise-video svg {
-  flex-shrink: 0;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 .image-lightbox {
   position: fixed;
@@ -665,7 +660,7 @@
   background: var(--panel2);
   color: var(--text);
 }
-.settings-popup-title svg {
+.settings-popup-title button svg {
   width: 19px;
 }
 .confirm-popup p {
@@ -795,6 +790,21 @@
 .number.no-suffix > div {
   grid-template-columns: 42px minmax(0, 1fr) 42px;
 }
+.exercise-level output {
+  text-align: center;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+.exercise-level input[type="range"] {
+  width: 100%;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.inputs:has(.exercise-level) { align-items: start; }
 .workout-top {
   grid-template-columns: 48px minmax(0, 1fr) auto 38px;
 }
@@ -1128,6 +1138,20 @@
   background: var(--bg);
 }
 .workout-plan-editor::backdrop { background: #000a; }
+.plan-editor-heading { display: flex; align-items: end; gap: 10px; }
+.plan-editor-heading label { flex: 1; min-width: 0; }
+.plan-editor-heading .workout-menu .plan-menu-toggle { justify-content: center; background: var(--panel2); width: 44px; height: 44px; margin-bottom: 3px; }
+.plan-delete-dialog {
+  width: min(360px, 92vw);
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.plan-delete-dialog::backdrop { background: #000a; }
+.plan-delete-dialog .confirm-popup p { line-height: 1.5; }
 .workout-plan-editor form {
   height: 100%;
   display: flex;
@@ -1148,10 +1172,11 @@
 .workout-plan-editor .confirm-actions button { padding: 8px; overflow-wrap: anywhere; }
 .plan-content { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .plan-content p { margin-bottom: 12px; color: var(--muted); font-size: .85rem; }
-.plan-tile { position: relative; }
-.plan-tile .workout-machine-tile { width: 100%; height: 100%; }
+.plan-tile, .exercise-picker-tile { position: relative; }
+.plan-tile .workout-machine-tile, .exercise-picker-tile .workout-machine-tile { width: 100%; height: 100%; }
 .plan-tile [aria-expanded="true"] { border-color: var(--accent); background: var(--accent-surface); }
-.plan-tile .workout-machine-tile:focus-visible { outline-offset: -3px; }
+.plan-tile .workout-machine-tile:focus-visible,
+.exercise-picker-tile .workout-machine-tile:focus-visible { outline-offset: -3px; }
 .plan-tile .workout-machine-tile > .error { color: var(--danger); }
 .plan-exercise { grid-column: 1 / -1; min-width: 0; margin: 0; border: 1px solid var(--accent-border); border-radius: 14px; padding: 12px; }
 .plan-exercise legend { overflow-wrap: anywhere; max-width: 100%; font-weight: 700; }
@@ -1286,7 +1311,7 @@ div.workout-machine-tile { cursor: default; }
   background: var(--bg);
   color: var(--text);
 }
-.exercise-picker::backdrop {
+.exercise-picker::backdrop, .exercise-preview::backdrop {
   background: #000a;
   backdrop-filter: blur(2px);
 }
@@ -1320,6 +1345,61 @@ div.workout-machine-tile { cursor: default; }
 .exercise-picker-search input { min-height: 44px; padding-left: 40px; }
 .exercise-picker-search input::placeholder { color: var(--muted); }
 .exercise-picker .workout-machine-name { margin: 10px 10px 2px; }
+.exercise-picker-info {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+}
+.exercise-picker-info svg {
+  width: 30px;
+  height: 30px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: 0 2px 6px #0003;
+}
+.exercise-preview {
+  width: min(720px, 94vw);
+  max-width: none;
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+.exercise-preview .settings-popup-title {
+  position: sticky;
+  top: 0;
+  padding: 12px 14px;
+  gap: 8px;
+  background: var(--panel);
+}
+.exercise-preview .settings-popup-title > div { flex: 1; overflow-wrap: anywhere; }
+.exercise-preview .settings-popup-title button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.exercise-preview > img {
+  display: block;
+  width: 100%;
+  max-height: 56dvh;
+  object-fit: contain;
+  background: var(--panel2);
+}
+.exercise-preview .image-lightbox-content:empty { display: none; }
+.exercise-preview .image-lightbox-content p + p { margin-top: 8px; }
 .exercise-picker-plus {
   position: absolute;
   top: 8px;

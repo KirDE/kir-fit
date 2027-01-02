@@ -1,0 +1,72 @@
+[
+  {
+    "id": "column.public.WorkoutTemplate.archived",
+    "label": "Add column \"archived\" to \"WorkoutTemplate\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "archived",
+        "table": "WorkoutTemplate"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"archived\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "WorkoutTemplate",
+          "archived"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"archived\" on \"WorkoutTemplate\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"archived\"",
+        "sql": "ALTER TABLE \"public\".\"WorkoutTemplate\" ADD COLUMN \"archived\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"archived\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "WorkoutTemplate",
+          "archived"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"archived\" on \"WorkoutTemplate\""
+        }
+      },
+      {
+        "description": "verify column \"archived\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "WorkoutTemplate",
+          "archived",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"archived\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "WorkoutTemplate",
+          "archived",
+          "NO"
+        ]
+      }
+    ]
+  }
+]

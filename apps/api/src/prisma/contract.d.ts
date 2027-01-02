@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'20d17939b49b5637864beb7de5ccbd1632e65f1a16cd7d0f8c72478480142f65'>;
+  StorageHashBase<'bba015ebc0af5ad0f005f63917912314cf57043614bcc6a2db542294c724df39'>;
 export type ExecutionHash =
   ExecutionHashBase<'cb2939e7f7a5cf52b49dbd85d773ffbe1573c22edad1f8dc30a8ac322be9c08c'>;
 export type ProfileHash =
@@ -594,6 +594,7 @@ export namespace Models {
     readonly [RelationKeys]?: 'workoutExercise';
   };
   export type public_WorkoutTemplate = {
+    archived: FieldOutputTypes['public']['WorkoutTemplate']['archived'];
     id: FieldOutputTypes['public']['WorkoutTemplate']['id'];
     name: FieldOutputTypes['public']['WorkoutTemplate']['name'];
     orderChangedAt: FieldOutputTypes['public']['WorkoutTemplate']['orderChangedAt'];
@@ -2372,6 +2373,16 @@ type ContractBase = Omit<
             };
             readonly WorkoutTemplate: {
               columns: {
+                readonly archived: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
+                  readonly many: false;
+                };
                 readonly id: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -4363,6 +4374,10 @@ type ContractBase = Omit<
           };
           readonly WorkoutTemplate: {
             readonly fields: {
+              readonly archived: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
               readonly id: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -4435,6 +4450,7 @@ type ContractBase = Omit<
               readonly table: 'WorkoutTemplate';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly archived: { readonly column: 'archived' };
                 readonly id: { readonly column: 'id' };
                 readonly name: { readonly column: 'name' };
                 readonly orderChangedAt: { readonly column: 'orderChangedAt' };

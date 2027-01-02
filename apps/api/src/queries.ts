@@ -10,11 +10,19 @@ export async function required<T>(write: Promise<T | null>): Promise<T> {
 
 type Client = Pick<Database, "orm">;
 
+// Even an archived plan means this programme has already been initialized.
+export async function createStarterTemplateIfMissing({ orm }: Client, programId: string) {
+  const templates = orm.public.WorkoutTemplate;
+  if (await templates.where({ programId }).select("id").first()) return null;
+  return templates.create({ programId, name: "Default" });
+}
+
 export const programs = ({ orm }: Client) =>
   orm.public.WorkoutProgram.include("dayAssignments", (days) =>
     days.orderBy((day) => day.weekday.asc()),
   ).include("templates", (templates) =>
     templates
+      .where({ archived: false })
       .orderBy((t) => t.id.asc())
       .include("exercises", (exercises) =>
         exercises

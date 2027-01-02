@@ -80,12 +80,12 @@ Before the first Prisma 8 deployment, pause Fit writes and verify a restorable b
 Confirm that the target contains the existing Fit tables through `20261212214500_workout_order_reset` and that the Fit role can create the Prisma metadata schemas in its database. Point the deployment configuration at this target. With the new image built, run the following once **before the ordinary seed or app startup**, from the repository directory. The explicit commands override the seed service's default command.
 
 ```bash
-docker compose run --rm seed npm exec -w @kir-fit/api -- prisma db sign --no-advance-ref
+docker compose run --rm seed npm exec -w @kir-fit/api -- prisma db sign --contract 20270101T1529_baseline --no-advance-ref
 docker compose run --rm seed npm run db:migrate
 docker compose run --rm seed npm run db:verify -w @kir-fit/api
 ```
 
-Signing verifies the existing schema and records its contract. The initial migration should then report no operations. Keep `_prisma_migrations` and all application rows. Stop on schema differences or unexpected operations and reconcile the discrepancy before cutover. Never reset an existing database or replay the historical SQL against it. Empty installations use `db:migrate` directly and skip signing.
+Signing verifies the existing schema and records its contract. The baseline is already satisfied; only subsequent migrations should run. Keep `_prisma_migrations` and all application rows. Stop on schema differences or unexpected operations and reconcile the discrepancy before cutover. Never reset an existing database or replay the historical SQL against it. Empty installations use `db:migrate` directly and skip signing.
 
 ### Normal deployment
 

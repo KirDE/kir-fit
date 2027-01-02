@@ -680,9 +680,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-leg-extension.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "8b6ebc20b77958d56172e853f256dec4d68451b003282e3e77e6e3a0cfa2528a"
+    "width": 1752,
+    "height": 752,
+    "sha256": "9d7d9bef8f0afe30ec01f37e8fb8a24975e24d6cc6ad9bf768a2bf468cb8f242"
   },
   {
     "id": "xpress-leg-curl",
@@ -697,9 +697,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-leg-curl.webp",
-    "width": 776,
-    "height": 376,
-    "sha256": "dde232c9a1f4b8d11924e330482fd41f43d0cac45b2e8f5874d5b53b99f6dde6"
+    "width": 1552,
+    "height": 752,
+    "sha256": "ee5f428be071d9acf9ec54d8640e9127e228fa8316956db595343d2c488b70a1"
   },
   {
     "id": "xpress-leg-press",
@@ -714,9 +714,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-leg-press.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "2e7aaeac1f312bcfb662b775227e3197358b8a4a33bf91184bd37713135b8d82"
+    "width": 1752,
+    "height": 752,
+    "sha256": "183260f99a13500faa72dec32dbe207849950cc68ee886a12012e883212e94ae"
   },
   {
     "id": "xpress-squat",
@@ -731,9 +731,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-squat.webp",
-    "width": 776,
-    "height": 376,
-    "sha256": "af9f6146477ace3980216ce909f670f08ac7355d9650b79706ab9e43262378c1"
+    "width": 1552,
+    "height": 752,
+    "sha256": "251de734c562f7607ee52267d86a6c94b23028e3d67057ddcbc5f08608be0950"
   },
   {
     "id": "xpress-calf-raise",
@@ -748,9 +748,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-calf-raise.webp",
-    "width": 443,
-    "height": 376,
-    "sha256": "eb0da9cfda0235e7a1b71497e1b52a3f1e7d571a568f8e4b739cef2ce1defb56"
+    "width": 886,
+    "height": 752,
+    "sha256": "b9207c91a1f8133c7d6709e938e690faff7212807858c00ddcb546c3ac1c8e7e"
   },
   {
     "id": "xpress-side-squat",
@@ -765,9 +765,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-side-squat.webp",
-    "width": 776,
-    "height": 376,
-    "sha256": "469a247c2bd02b5093929bef30866ea3a5eeaae087bfa596e7963592ddc60ee2"
+    "width": 1552,
+    "height": 752,
+    "sha256": "f62d0d414d2a3e8f9acb474d93be39889a19802689fb090b7fe09360de2f5adc"
   },
   {
     "id": "xpress-hip-abduction",
@@ -782,9 +782,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-hip-abduction.webp",
-    "width": 235,
-    "height": 395,
-    "sha256": "593be4860fb025080784e42f1c4ba5a8c2fe384e9f6f43c714cac84725e222ca"
+    "width": 470,
+    "height": 790,
+    "sha256": "8379d4bd300ea781e61ce2d37ba18ceb5d5ee5964a8e44266fe8ab9b03190064"
   },
   {
     "id": "xpress-hip-adduction",
@@ -799,9 +799,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-hip-adduction.webp",
-    "width": 238,
-    "height": 395,
-    "sha256": "8b325347ec5cb3720f428dbd5759220cd66f776a71dcb8332eb8d9515757a27c"
+    "width": 476,
+    "height": 790,
+    "sha256": "5276a8c25c5e461de912d85d23c2719613d3dc88bdd27ff1c7696ec00dc26732"
   },
   {
     "id": "xpress-glute-kickback",
@@ -816,9 +816,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-glute-kickback.webp",
-    "width": 241,
-    "height": 376,
-    "sha256": "0302f6b021535d186ea31a7d1b30cdf820fe64b050176a4ce406582115275280"
+    "width": 482,
+    "height": 752,
+    "sha256": "3cd7271d5b30c2504bcf4e0d8dc7c747aa2d79ef1aab8568f288181f7e5aed97"
   },
   {
     "id": "xpress-mid-row",
@@ -833,9 +833,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-mid-row.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "5a025acddb388475aea3406262bd7e60f8cde7fa515aef4a7eac37dfc8892e77"
+    "width": 1752,
+    "height": 752,
+    "sha256": "db37430925ed30a36c9c05f4fe69a89ba95130d0e4102c75197b0bfab5ada826"
   },
   {
     "id": "xpress-one-arm-row",
@@ -850,9 +850,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-one-arm-row.webp",
-    "width": 776,
-    "height": 379,
-    "sha256": "a66502632d600056587db6ca6b19e4fa4ac2b02dd9969eca6b0483b46763e7bb"
+    "width": 1552,
+    "height": 758,
+    "sha256": "34c0115d925438d8552dc091afedf337f8546faa3db8b60199c1d0a4d5f30537"
   },
   {
     "id": "xpress-seated-low-row",
@@ -867,9 +867,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-seated-low-row.webp",
-    "width": 875,
-    "height": 376,
-    "sha256": "ffe728e26ba6c220ae3fc3d8ed7483c323262b91888f942b25fb61cb287c40b3"
+    "width": 1750,
+    "height": 752,
+    "sha256": "a60441bc36864ccbc774f43f2add6867adb9a88af0ae4fd64c326e891697d6b9"
   },
   {
     "id": "xpress-front-pull-down",
@@ -884,9 +884,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-front-pull-down.webp",
-    "width": 776,
-    "height": 376,
-    "sha256": "fdf341b271490f2f6797e5a76038eea505a8716230eb28116e6fffa87c06956f"
+    "width": 1552,
+    "height": 752,
+    "sha256": "dc4551d280de8c92b991e561bd1644c9b6236ad4b236eafcdc36e9adeecf6b7b"
   },
   {
     "id": "xpress-bench-press",
@@ -901,9 +901,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-bench-press.webp",
-    "width": 813,
-    "height": 376,
-    "sha256": "4c1f805dea3baf5605ef9c6eb171093f05ef8451866f399c13ed427b75741a26"
+    "width": 1626,
+    "height": 752,
+    "sha256": "5772a17b5db1967e058367123fd93fefa7abf3320f8e07f1fb48d39ad9136983"
   },
   {
     "id": "xpress-cable-press",
@@ -918,9 +918,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-cable-press.webp",
-    "width": 898,
-    "height": 376,
-    "sha256": "da77f0aa064ea752941a031577677e1c818a4272f63331c16f25a884817b7383"
+    "width": 1796,
+    "height": 752,
+    "sha256": "aa8a3804221be0c6db410bef45ad977157eff30f4b0a3c4a9c1cb1a81e523127"
   },
   {
     "id": "xpress-incline-bench-press",
@@ -935,9 +935,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-incline-bench-press.webp",
-    "width": 813,
-    "height": 376,
-    "sha256": "ef817379ad4501a7dbb7536ba2a5016149ba5a6ffdf81dbc65131f6cc5844a7d"
+    "width": 1626,
+    "height": 752,
+    "sha256": "c35b4568c1b43f909a371705942f72cd4eefa9624ca8a16d44df0045e900c711"
   },
   {
     "id": "xpress-incline-cable-press",
@@ -952,9 +952,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-incline-cable-press.webp",
-    "width": 900,
-    "height": 376,
-    "sha256": "81cd459790c659494252d2d2e1fd6ef1229cc29ff917783a73b5d6c0c7501c46"
+    "width": 1800,
+    "height": 752,
+    "sha256": "422644c7cbb1a04c6061ef614b982e21248cc9b1623a92a0218cbd4b69ecb7f0"
   },
   {
     "id": "xpress-cable-fly",
@@ -969,9 +969,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-cable-fly.webp",
-    "width": 801,
-    "height": 376,
-    "sha256": "8d9122cb8811a8e8421b1c6ed90d95272af74753d019ccae5c1c0b4bb2ef0f73"
+    "width": 1602,
+    "height": 752,
+    "sha256": "0adcc9eb8a7f29aadff05c27a496935d7d4d26b5c2f565dfe5c9bb01090c227d"
   },
   {
     "id": "xpress-decline-cable-press",
@@ -986,9 +986,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-decline-cable-press.webp",
-    "width": 901,
-    "height": 376,
-    "sha256": "7dd6137341a60d984bf40c5accebc8731ca0981993500fd6d7b31d995b52181e"
+    "width": 1802,
+    "height": 752,
+    "sha256": "658c3823c4a4c875d47df867ab51810c8f54924ae41d10af7ec35636b55367dd"
   },
   {
     "id": "xpress-cable-low-fly",
@@ -1003,9 +1003,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-cable-low-fly.webp",
-    "width": 810,
-    "height": 376,
-    "sha256": "c6cb538503d1df2e25f6f7c9424142d988773e27312e939a71b7281327145eea"
+    "width": 1620,
+    "height": 752,
+    "sha256": "c9db2fd959545c14d8cca54ebaa84cf7e45095b566e1525ad3ce780cee7089aa"
   },
   {
     "id": "xpress-self-stabilizing-cable-press",
@@ -1020,9 +1020,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-self-stabilizing-cable-press.webp",
-    "width": 900,
-    "height": 376,
-    "sha256": "11e8d5b4da4c2e2954a1406864ed1e88d8d415d2c0ae1f29b387b25d42f3dc7a"
+    "width": 1800,
+    "height": 752,
+    "sha256": "8487cdf1a5ae19fb6fc46572b5e7a33d0b224d6f68e04f8a49b8e464f2de22ec"
   },
   {
     "id": "xpress-cable-crossover",
@@ -1037,9 +1037,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-cable-crossover.webp",
-    "width": 494,
-    "height": 376,
-    "sha256": "825155ac433cdf69cb49e07d1558a38fcb245408d754e48c2d5b254695d210fd"
+    "width": 988,
+    "height": 752,
+    "sha256": "5a055716858cc77629ac14b461769f8439fd83851f9a18dc55503900a1dc3184"
   },
   {
     "id": "xpress-oblique-twist",
@@ -1054,9 +1054,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-oblique-twist.webp",
-    "width": 248,
-    "height": 375,
-    "sha256": "be1be7f93429746a9c630d2d78fb8080affb61e2481aa5e45fefddd7265835bf"
+    "width": 496,
+    "height": 750,
+    "sha256": "351905f477363a99983136a86be8516a1867246eb5e7a172ccb43bccc92c1aab"
   },
   {
     "id": "xpress-ab-crunch",
@@ -1071,9 +1071,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-ab-crunch.webp",
-    "width": 652,
-    "height": 375,
-    "sha256": "dbc52ed2f7e96a5520704847b1493e5a2be8354a5e812d14b116ead6ab44fea8"
+    "width": 1304,
+    "height": 750,
+    "sha256": "476904389ec5421f6d737ff958675b533cc3f7a45929938c63942646d8feb7d6"
   },
   {
     "id": "xpress-side-bends",
@@ -1088,9 +1088,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-side-bends.webp",
-    "width": 282,
-    "height": 375,
-    "sha256": "8d7899800630cad055e9a1afc3dcb191771c492fa0b4ca12553288e4a989685e"
+    "width": 564,
+    "height": 750,
+    "sha256": "9ad22fc75cc2791fefce091b175ece137f2a9c70ee26ce568fca19c7bbd0ff9d"
   },
   {
     "id": "xpress-biceps-curl-with-straight-bar",
@@ -1105,9 +1105,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-biceps-curl-with-straight-bar.webp",
-    "width": 1153,
-    "height": 376,
-    "sha256": "e313cb677bde104e8adf71b17ca13d9b3295f43277658b22197b38555bf84e24"
+    "width": 2306,
+    "height": 752,
+    "sha256": "3920943594741f4a0da8c20987acc241eaea1b721d6aa4f08da367a8e9dce9b4"
   },
   {
     "id": "xpress-single-cable-curl",
@@ -1122,9 +1122,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-single-cable-curl.webp",
-    "width": 374,
-    "height": 375,
-    "sha256": "80a9ec60709c30c89aa0d645f5fac3f1528f952e600a2ddee97349da756feb02"
+    "width": 748,
+    "height": 750,
+    "sha256": "7d01d2eb68fb87fb9b0c07941107967a6f4062332147349543d341ca59ca5601"
   },
   {
     "id": "xpress-triceps-push-down",
@@ -1139,9 +1139,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-triceps-push-down.webp",
-    "width": 735,
-    "height": 376,
-    "sha256": "046e05187ce3f4826bb1f1bd2725f748f4ca0c3ab93507641bab68fafc283b80"
+    "width": 1470,
+    "height": 752,
+    "sha256": "1a4a38d6fbe5a36a2316353abdb021be69cafb4fde530db304f952b3e73e77a4"
   },
   {
     "id": "xpress-triceps-kickback",
@@ -1156,9 +1156,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-triceps-kickback.webp",
-    "width": 771,
-    "height": 376,
-    "sha256": "09aacfca71cafd14a0767827f796cff3951abe5d2bd7d278593754a67660930d"
+    "width": 1542,
+    "height": 752,
+    "sha256": "cbdfb56023a3203768294a2969a470f43fd66cf85bbc741b7d81de2ff96b45f1"
   },
   {
     "id": "xpress-triceps-extension",
@@ -1173,9 +1173,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-triceps-extension.webp",
-    "width": 368,
-    "height": 376,
-    "sha256": "908b90c42e7e997d1217a63c2170cdd8b7d5780089b72352189ffa13e4d4ecfb"
+    "width": 736,
+    "height": 752,
+    "sha256": "874662fec51dd9962175fcfc19397f56ec0c25898c101a03b9763078742f6c8d"
   },
   {
     "id": "xpress-shoulder-press",
@@ -1190,9 +1190,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-shoulder-press.webp",
-    "width": 813,
-    "height": 375,
-    "sha256": "b0e9cf656905c0f411991f52a77be74c519f5a97533653ac1496110438defa5e"
+    "width": 1626,
+    "height": 750,
+    "sha256": "39cea601b913d5210118fe080f32e06952adf3b4e5c98e4934956efcca3cd7b0"
   },
   {
     "id": "xpress-cable-shoulder-press",
@@ -1207,9 +1207,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-cable-shoulder-press.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "f46adcb7b00620347777aefaf14a258cbc21d8f5e1d67520bd91d9e7e12f580c"
+    "width": 1752,
+    "height": 752,
+    "sha256": "f5befcdbaa0825ae8c67164fb758a16ab502b50661baa18eb7f52972ded645a9"
   },
   {
     "id": "xpress-front-raise",
@@ -1224,9 +1224,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-front-raise.webp",
-    "width": 813,
-    "height": 376,
-    "sha256": "d1bde7079dbc1775fd640611c694adbd32558ed7766be1db885ea2629057f1ae"
+    "width": 1626,
+    "height": 752,
+    "sha256": "429cbdbf7f7dc3fd8b8f4f0b8b33133397d66936a7da841a8ef5c3bc6f0432b3"
   },
   {
     "id": "xpress-lateral-raise",
@@ -1241,9 +1241,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-lateral-raise.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "aa3db90f1e5067040b3e4a154bb4e64d1bce0f9cf13ca0f19767d00e2f27eca7"
+    "width": 1752,
+    "height": 752,
+    "sha256": "4224d960162e1fcfa457b7c7990841627ef803cfed88d1bb88e7c764e5d8f3e9"
   },
   {
     "id": "xpress-shrugs",
@@ -1258,9 +1258,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-shrugs.webp",
-    "width": 201,
-    "height": 376,
-    "sha256": "3f8577fa81f5873c556534eca9f5432159c7ec812148b492800bdaab3bbb9273"
+    "width": 402,
+    "height": 752,
+    "sha256": "4d40102ee6c98ede618c28a85b20ea2f4a810fdeccad84abbed3744f7bc7f787"
   },
   {
     "id": "xpress-upright-row",
@@ -1275,9 +1275,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-upright-row.webp",
-    "width": 376,
-    "height": 379,
-    "sha256": "7365e1cf472d2eac2ce3c87aafc2b9e305299b997e4811e97467c53e7388107b"
+    "width": 752,
+    "height": 758,
+    "sha256": "6fc4aeff4c7e54cbe6a70554574ac69533a6e270a020883ce233b79a32abd428"
   },
   {
     "id": "xpress-internal-rotator",
@@ -1292,9 +1292,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-internal-rotator.webp",
-    "width": 376,
-    "height": 366,
-    "sha256": "23179c2538a37cb63d7aed00cef7442958b9e1157e267be906e21323a751dc9f"
+    "width": 752,
+    "height": 732,
+    "sha256": "489209d950181beb5b9955093adb2c755279f4cf9ad9211487b8d91c150db2f9"
   },
   {
     "id": "xpress-external-rotator",
@@ -1309,9 +1309,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-external-rotator.webp",
-    "width": 376,
-    "height": 379,
-    "sha256": "4af3c5a7c70c82531f1e874ce7c28e9dc84cbe29a019fbabd62b6602ba795e0f"
+    "width": 752,
+    "height": 758,
+    "sha256": "9fefafde667e04f543eb7d7976113c7dff6dfdff6d5f3958bbb01882845bb99f"
   },
   {
     "id": "xpress-rear-deltoid-fly",
@@ -1326,9 +1326,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-rear-deltoid-fly.webp",
-    "width": 376,
-    "height": 389,
-    "sha256": "8a524139adbc085cdcdc270f4a9767e425d08746551c078aa9bffb78e78add78"
+    "width": 752,
+    "height": 778,
+    "sha256": "c3ce29db2af8e5bdae1785c889fbe9eb47c511143124d878198490c53473d514"
   },
   {
     "id": "xpress-golf-swing",
@@ -1343,9 +1343,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-golf-swing.webp",
-    "width": 776,
-    "height": 376,
-    "sha256": "2d17919a79b9b75f67aeb9687c33460806754a98e096ca44af3da3a26948c8df"
+    "width": 1552,
+    "height": 752,
+    "sha256": "edb2b1d7da71a9baa7cbb9dbee2571ffb85431c77ed9bb2d6dffb7762c90b9fd"
   },
   {
     "id": "xpress-tennis-forehand",
@@ -1360,9 +1360,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-tennis-forehand.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "3ba999be2b0ab3a3a147889506e71d00dbe9ec9bf94c8f42522f952b8a4df1f5"
+    "width": 1752,
+    "height": 752,
+    "sha256": "72ec3bd0dfd6d33d1e41ce3a9e4f6f6a064b2b01c60730d1780fa9a0b7ef2bae"
   },
   {
     "id": "xpress-tennis-backhand",
@@ -1377,9 +1377,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-tennis-backhand.webp",
-    "width": 876,
-    "height": 376,
-    "sha256": "c26496c3cb0e5f514822cdff756c78d670b051c52285e5cdecc4427a0f8d05b7"
+    "width": 1752,
+    "height": 752,
+    "sha256": "9570f7fd75ddd6b395f8fd5516c3f6246b8d585d9a393a1006766e74cd5847c8"
   },
   {
     "id": "xpress-standing-calf-raise",
@@ -1389,9 +1389,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-standing-calf-raise.webp",
-    "width": 480,
-    "height": 360,
-    "sha256": "22ec7c3a2a1eda59e6cf248be0b39ff03d0f38174c274d3783d1abafe3119362"
+    "width": 960,
+    "height": 720,
+    "sha256": "3667870ccee0b058ce7e9f8a4090e5db783daf3a949f7b8a4544c4a2b3621654"
   },
   {
     "id": "xpress-bowling",
@@ -1401,9 +1401,9 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-bowling.webp",
-    "width": 480,
-    "height": 360,
-    "sha256": "a00436b9f03b8674d06c56eea032e57be70987b44a809368cbc1d7d6da38bcb2"
+    "width": 960,
+    "height": 720,
+    "sha256": "eca170820dbdcdd8f6b63db10d223ad635a32c52dd4f3a899904580e85e5a103"
   },
   {
     "id": "xpress-baseball-throw",
@@ -1413,8 +1413,8 @@
     "copyright": "BodyCraft",
     "retrieved": "2027-01-02",
     "asset": "xpress-baseball-throw.webp",
-    "width": 480,
-    "height": 360,
-    "sha256": "92062730015c08f43fbd965a42bc55a7845793931209e687ef16dd7833ce7867"
+    "width": 960,
+    "height": 720,
+    "sha256": "35883c9d17a3a9a5301243cc44f1105c6e587db44483343398f6a12c3ce89931"
   }
 ]

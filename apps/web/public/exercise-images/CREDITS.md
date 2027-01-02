@@ -40,3 +40,7 @@ Three stills come from `videos.pdf`. The manifest uses the exercise numbers
 printed in the guide, which skips 32 and 38. Calf Raise (31) shows Standing
 Calf Raise, Bowling (42) shows Bowling and Overhand Pitch (43) shows Baseball
 Throw. The seated Leg Press Calf Raise is illustrated on the poster.
+
+BodyCraft WebP dimensions are twice those of the source crops or stills on
+each axis. The enlargement blends Real-ESRGAN general x4v3 detail with a
+resampled original. The poster regions above remain in source coordinates.

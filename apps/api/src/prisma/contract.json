@@ -2856,6 +2856,13 @@
           },
           "WorkoutTemplate": {
             "fields": {
+              "archived": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
               "id": {
                 "nullable": false,
                 "type": {
@@ -2953,6 +2960,9 @@
             },
             "storage": {
               "fields": {
+                "archived": {
+                  "column": "archived"
+                },
                 "id": {
                   "column": "id"
                 },
@@ -5144,6 +5154,15 @@
             },
             "WorkoutTemplate": {
               "columns": {
+                "archived": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
+                },
                 "id": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -5357,7 +5376,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "20d17939b49b5637864beb7de5ccbd1632e65f1a16cd7d0f8c72478480142f65"
+    "storageHash": "bba015ebc0af5ad0f005f63917912314cf57043614bcc6a2db542294c724df39"
   },
   "execution": {
     "executionHash": "cb2939e7f7a5cf52b49dbd85d773ffbe1573c22edad1f8dc30a8ac322be9c08c",

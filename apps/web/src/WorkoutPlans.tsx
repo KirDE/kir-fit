@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ArrowUp, ArrowDown, Minus, Plus, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, ArrowDown, Ellipsis, Minus, Plus, Trash2, X } from "lucide-react";
 import { series } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
+import { isXpress, loadSettings, usesXpressLevels } from "../../api/src/exercise-load";
 import { ExercisePicker } from "./ExercisePicker";
 import { api } from "./api";
 import { exerciseName, tr } from "./i18n";
@@ -38,7 +39,14 @@ export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; w
     </section>
     {draft && <PlanEditor initial={draft} exercises={exercises}
       onCancel={() => setDraft(undefined)}
-      onSave={(data) => { setProgram(data); setDraft(undefined); }}
+      onSave={(data) => {
+        setProgram(data);
+        if (draft.id && !data.templates.some((plan) => plan.id === draft.id)) {
+          setAssignments(data.assignments);
+          setScheduleSaved(false);
+        }
+        setDraft(undefined);
+      }}
     />}
     <section className="card workout-schedule" aria-label={tr("trainingDays")}>
       <p className="eyebrow">{tr("trainingDays")}</p>
@@ -84,6 +92,27 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
   onSave: (program: Program) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setMenuOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setMenuOpen(false);
+      menu.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menuOpen]);
   const settings = useRef<HTMLFieldSetElement>(null);
   const [name, setName] = useState(initial.name);
   const [entries, setEntries] = useState(initial.exercises);
@@ -124,14 +153,13 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
       const original = initial.exercises.find((entry) => entry.exerciseId === exercise.id);
       changeEntry({
         exerciseId: exercise.id,
-        increment: original?.increment ?? exercise.defaultIncrement,
-        measurementUnit: original?.measurementUnit ?? "kg",
+        ...loadSettings(exercise.id, original?.increment ?? exercise.defaultIncrement, original?.measurementUnit),
       });
     } else setEntries([...entries, {
       exerciseId: exercise.id, sets: exercise.defaultSets ?? 2,
       minReps: exercise.minReps ?? 8, maxReps: exercise.maxReps ?? 12,
       restSeconds: exercise.defaultRestSeconds ?? 90,
-      increment: exercise.defaultIncrement, measurementUnit: "kg",
+      ...loadSettings(exercise.id, exercise.defaultIncrement),
     }]);
     setPicking(undefined);
     setExpandedId(exercise.id);
@@ -150,6 +178,21 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
       onSave(data);
     } catch {
       setError(tr("workoutSettingsError"));
+      setBusy(false);
+    }
+  };
+
+  const removePlan = async () => {
+    if (!initial.id || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api<Program>(`/settings/workouts/${initial.id}`, { method: "DELETE" });
+      confirmation.current?.close();
+      onSave(data);
+    } catch {
+      confirmation.current?.close();
+      setError(tr("deleteWorkoutError"));
       setBusy(false);
     }
   };
@@ -184,6 +227,7 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
 
   if (selected) {
     const title = entryName(selected.exerciseId);
+    const levels = usesXpressLevels(selected.exerciseId, selected.measurementUnit);
     const numberField = (key: NumericField) => {
       const [label, min, max, step] = fields[key];
       return <label>
@@ -218,10 +262,12 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
             {numberField("minReps")}
             {numberField("maxReps")}
           </fieldset>
-          {numberField("increment")}
+          {levels ? <label>{tr("levelStep")}<input type="number" value={1} readOnly /></label> : numberField("increment")}
           <label>{tr("loadUnit")}
-            <select value={selected.measurementUnit} onChange={(event) => changeEntry({ measurementUnit: event.target.value as PlanEntry["measurementUnit"] })}>
-              <option value="kg">{tr("kg")}</option><option value="units">{tr("units")}</option>
+            <select value={selected.measurementUnit} onChange={(event) =>
+              changeEntry(loadSettings(selected.exerciseId, selected.increment, event.target.value as PlanEntry["measurementUnit"]))}>
+              <option value="kg">{tr("kg")}</option>
+              <option value="units">{tr(isXpress(selected.exerciseId) ? "levels" : "units")}</option>
             </select>
           </label>
         </div>
@@ -232,9 +278,24 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
   return <dialog className="workout-plan-editor" ref={dialog} aria-label={initial.id ? tr("editWorkout") : tr("createWorkout")}
     onCancel={(event) => { event.preventDefault(); if (!busy && !picking) onCancel(); }}>
     <form onSubmit={save}>
-      <label>{tr("workoutName")}
-        <input required maxLength={80} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
-      </label>
+      <div className="plan-editor-heading">
+        <label>{tr("workoutName")}
+          <input required maxLength={80} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
+        </label>
+        {initial.id && <div className="workout-menu" ref={menu}>
+          <button type="button" className="plan-menu-toggle" aria-label={tr("workoutMenu")} aria-expanded={menuOpen}
+            disabled={busy} onClick={() => setMenuOpen(!menuOpen)}><Ellipsis /></button>
+          {menuOpen && <div>
+            <button type="button" className="danger" disabled={busy} onClick={() => {
+              setMenuOpen(false);
+              menu.current?.querySelector("button")?.focus();
+              confirmation.current?.showModal();
+            }}>
+              <Trash2 /> {tr("deleteWorkout")}
+            </button>
+          </div>}
+        </div>}
+      </div>
       <div className="plan-content">
         <p>{tr("planChangesFutureOnly")}</p>
         {!entries.length && <p>{tr("chooseAtLeastOneExercise")}</p>}
@@ -251,6 +312,22 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
         <button type="submit" className="primary" disabled={busy || !canSave}>{tr("saveWorkout")}</button>
       </div>
     </form>
+    {initial.id && <dialog ref={confirmation} role="alertdialog" className="plan-delete-dialog"
+      aria-labelledby="plan-delete-title" aria-describedby="plan-delete-description"
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busy) confirmation.current?.close();
+      }}>
+      <div className="settings-popup confirm-popup">
+        <b id="plan-delete-title">{tr("deleteWorkout")} · {initial.name}</b>
+        <p id="plan-delete-description">{tr("deletePlanConfirm")}</p>
+        <div className="confirm-actions">
+          <button type="button" disabled={busy} onClick={() => confirmation.current?.close()}>{tr("cancel")}</button>
+          <button type="button" className="confirm-danger" disabled={busy} onClick={removePlan}>{tr("deleteWorkout")}</button>
+        </div>
+      </div>
+    </dialog>}
     {picking && <ExercisePicker exercises={exercises} includedIds={entries.map((entry) => entry.exerciseId)}
       replace={picking === "replace" ? catalog.get(selected.exerciseId) : undefined}
       onClose={() => setPicking(undefined)} onAdd={add} />}

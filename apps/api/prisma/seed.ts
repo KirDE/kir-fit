@@ -1,5 +1,5 @@
 import { BigNumber } from "@prisma/orm-postgres/runtime";
-import { required } from "../src/queries.js";
+import { createStarterTemplateIfMissing, required } from "../src/queries.js";
 import { db } from "../src/database.js";
 import bcrypt from "bcryptjs";
 import catalog from "./exercise-catalog.json" with { type: "json" };
@@ -316,46 +316,35 @@ async function main() {
       active: true,
       preferredWeekdays: [3, 5, 0],
     });
-  let template = await db.orm.public.WorkoutTemplate.where({
-    programId: program.id,
-  })
-    .orderBy((r) => r.id.asc())
-    .first();
-  const newTemplate = !template;
-  if (!template)
-    template = await db.orm.public.WorkoutTemplate.create({
-      programId: program.id,
-      name: "Default",
+  const template = await createStarterTemplateIfMissing(db, program.id);
+  if (!template) return;
+  for (let i = 0; i < exercises.length; i++) {
+    const [exerciseId, , , , , , , , , sets, minReps, maxReps, rest, inc] =
+      exercises[i];
+    await db.orm.public.WorkoutTemplateExercise.upsert({
+      conflictOn: ["templateId", "exerciseId"],
+      create: {
+        templateId: template.id,
+        exerciseId,
+        sortOrder: i + 1,
+        sets,
+        minReps,
+        maxReps,
+        restSeconds: rest,
+        increment: new BigNumber(inc),
+      },
+      update: {},
     });
-  if (newTemplate)
-    for (let i = 0; i < exercises.length; i++) {
-      const [exerciseId, , , , , , , , , sets, minReps, maxReps, rest, inc] =
-        exercises[i];
-      await db.orm.public.WorkoutTemplateExercise.upsert({
-        conflictOn: ["templateId", "exerciseId"],
-        create: {
-          templateId: template.id,
-          exerciseId,
-          sortOrder: i + 1,
-          sets,
-          minReps,
-          maxReps,
-          restSeconds: rest,
-          increment: new BigNumber(inc),
-        },
-        update: {},
-      });
-    }
-  if (newTemplate)
-    await db.orm.public.WorkoutDayAssignment.createAll(
-      program.preferredWeekdays
-        .filter((day) => day !== null)
-        .map((weekday) => ({
-          programId: program.id,
-          weekday,
-          templateId: template!.id,
-        })),
-      { onConflict: "skip" },
-    );
+  }
+  await db.orm.public.WorkoutDayAssignment.createAll(
+    program.preferredWeekdays
+      .filter((day) => day !== null)
+      .map((weekday) => ({
+        programId: program.id,
+        weekday,
+        templateId: template.id,
+      })),
+    { onConflict: "skip" },
+  );
 }
 main().finally(() => db.close());
