@@ -1157,7 +1157,9 @@
 .plan-exercise legend { overflow-wrap: anywhere; max-width: 100%; font-weight: 700; }
 .plan-exercise-actions { display: flex; gap: 8px; margin-bottom: 10px; }
 .plan-exercise-actions button:last-child { margin-left: auto; }
-.plan-exercise-inputs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-items: end; }
+.plan-exercise-inputs, .plan-reps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-items: end; }
+.plan-reps { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; }
+.plan-reps legend { padding: 0; margin-bottom: 6px; font-size: .9rem; }
 .plan-exercise-inputs input:invalid { border-color: var(--danger); }
 @media (max-height: 520px) {
   .workout-plan-editor form { height: auto; }

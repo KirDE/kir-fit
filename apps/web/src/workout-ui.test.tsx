@@ -29,7 +29,8 @@ describe("active workout menu", () => {
     localStorage.setItem("kirfit_language", "ru");
     localStorage.setItem("kirfit_exercise_name_language", "en");
     render(<Workout done={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: /Standing Calf Raise · BodyCraft XPress/ })).toBeTruthy();
+    const standing = await screen.findByRole("button", { name: /Standing Calf Raise · BodyCraft XPress/ });
+    expect(standing.querySelector("img")?.getAttribute("src")).toBe("/exercise-images/xpress-standing-calf-raise.webp");
     fireEvent.click(screen.getByRole("button", { name: /Leg Press Calf Raise · BodyCraft XPress/ }));
     const link = screen.getByRole("link", { name: "Смотреть на YouTube" });
     expect(link.getAttribute("href")).toBe("https://youtu.be/SpGFc3tVyLo");
@@ -37,6 +38,7 @@ describe("active workout menu", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     fireEvent.click(screen.getByRole("button", { name: "Leg Press Calf Raise — enlarge" }));
     const guide = within(screen.getByRole("dialog", { name: "Leg Press Calf Raise" }));
+    expect(guide.getByRole("img").getAttribute("src")).toBe("/exercise-images/xpress-calf-raise.webp");
     expect(guide.getByRole("link").getAttribute("href")).toBe(link.getAttribute("href"));
     expect(guide.getByText(/дополнительный модуль для жима ногами/)).toBeTruthy();
     expect(guide.getByText(/голеностопных суставах/)).toBeTruthy();

@@ -6,7 +6,13 @@ export const machineSeries = [insignia, selection, xpress];
 export const series = (id: string) =>
   id.startsWith("xpress-") ? xpress : id.startsWith("tg900-") ? selection : insignia;
 
-export const hasCatalogImage = (id: string) => series(id) !== xpress;
+const withoutCatalogImage = new Set([
+  "xpress-baseball-bat-swing",
+  "xpress-football-throw",
+  "xpress-hockey-slap-shot",
+]);
+
+export const hasCatalogImage = (id: string) => !withoutCatalogImage.has(id);
 
 export const catalogImage = (id: string, name: string) => ({
   path: `/exercise-images/${id}.webp`,

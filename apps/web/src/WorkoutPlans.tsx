@@ -59,18 +59,22 @@ export function WorkoutPlans({ exercises, weekdays }: { exercises: Exercise[]; w
   </>;
 }
 
-const fields = [
-  ["sets", "sets", 1, 20, 1],
-  ["minReps", "minReps", 1, 100, 1],
-  ["maxReps", "maxReps", 1, 100, 1],
-  ["restSeconds", "restTime", 30, 600, 1],
-  ["increment", "weightStep", .001, 100, "any"],
-] as const;
+const fields = {
+  sets: ["planSets", 1, 20, 1],
+  restSeconds: ["restTime", 30, 600, 1],
+  minReps: ["minReps", 1, 100, 1],
+  maxReps: ["maxReps", 1, 100, 1],
+  increment: ["weightStep", .001, 100, "any"],
+} as const;
+type NumericField = keyof typeof fields;
+const fieldKeys = Object.keys(fields) as NumericField[];
 
 // Collapsed entries have no mounted inputs for the browser to validate.
 function validEntry(entry: PlanEntry) {
-  return entry.minReps <= entry.maxReps && fields.every(([key, , min, max, step]) =>
-    entry[key] >= min && entry[key] <= max && (step === "any" || Number.isInteger(entry[key])));
+  return entry.minReps <= entry.maxReps && fieldKeys.every((key) => {
+    const [, min, max, step] = fields[key];
+    return entry[key] >= min && entry[key] <= max && (step === "any" || Number.isInteger(entry[key]));
+  });
 }
 
 function PlanEditor({ initial, exercises, onCancel, onSave }: {
@@ -180,6 +184,15 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
 
   if (selected) {
     const title = entryName(selected.exerciseId);
+    const numberField = (key: NumericField) => {
+      const [label, min, max, step] = fields[key];
+      return <label>
+        {tr(label)}{key === "restSeconds" && ` (${tr("secondsShort")})`}
+        <input type="number" required min={key === "maxReps" ? selected.minReps || min : min} max={max} step={step}
+          value={Number.isNaN(selected[key]) ? "" : selected[key]}
+          onChange={(event) => changeEntry({ [key]: event.target.valueAsNumber })} />
+      </label>;
+    };
     // Keep keyboard navigation in visual order, just after the selected row.
     const rowEnd = 2 * (Math.floor(index / 2) + 1);
     tiles.splice(rowEnd, 0,
@@ -198,12 +211,14 @@ function PlanEditor({ initial, exercises, onCancel, onSave }: {
           </button>
         )}
         <div className="plan-exercise-inputs">
-          {fields.map(([key, label, min, max, step]) => <label key={key}>
-            {tr(label)}{key === "restSeconds" && ` (${tr("secondsShort")})`}
-            <input type="number" required min={key === "maxReps" ? selected.minReps || min : min} max={max} step={step}
-              value={Number.isNaN(selected[key]) ? "" : selected[key]}
-              onChange={(event) => changeEntry({ [key]: event.target.valueAsNumber })} />
-          </label>)}
+          {numberField("sets")}
+          {numberField("restSeconds")}
+          <fieldset className="plan-reps">
+            <legend>{tr("reps")}</legend>
+            {numberField("minReps")}
+            {numberField("maxReps")}
+          </fieldset>
+          {numberField("increment")}
           <label>{tr("loadUnit")}
             <select value={selected.measurementUnit} onChange={(event) => changeEntry({ measurementUnit: event.target.value as PlanEntry["measurementUnit"] })}>
               <option value="kg">{tr("kg")}</option><option value="units">{tr("units")}</option>

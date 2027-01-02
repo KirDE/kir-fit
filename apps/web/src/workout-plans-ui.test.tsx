@@ -53,9 +53,9 @@ describe("workout plan editor", () => {
     fireEvent.change(reopened.getByRole("combobox"), { target: { value: "Life Fitness Insignia" } });
     fireEvent.click(reopened.getByRole("button", { name: "Close" }));
     fireEvent.click(button("Exercise settings: Chest Press"));
-    change("SETS", "5");
-    change("Minimum reps", "6");
-    change("Maximum reps", "9");
+    change("Sets", "5");
+    change("Minimum", "6");
+    change("Maximum", "9");
     change("Rest time (sec)", "135");
     change("Weight step", "1");
     change("Load unit", "units");
@@ -90,10 +90,17 @@ describe("workout plan editor", () => {
     fireEvent.click(photo);
     expect(chest.getAttribute("aria-expanded")).toBe("true");
     const grid = screen.getByLabelText("Exercises");
-    expect(grid.children[2]).toBe(screen.getByRole("group"));
-    change("SETS", "4");
-    change("Minimum reps", "6");
-    change("Maximum reps", "9");
+    const settings = screen.getByRole("group", { name: "2. Chest Press" });
+    expect(grid.children[2]).toBe(settings);
+    const reps = within(settings).getByRole("group", { name: "Reps" });
+    expect(within(settings).getAllByRole("spinbutton")).toEqual([
+      screen.getByLabelText("Sets"), screen.getByLabelText("Rest time (sec)"),
+      within(reps).getByLabelText("Minimum"), within(reps).getByLabelText("Maximum"),
+      screen.getByLabelText("Weight step"),
+    ]);
+    change("Sets", "4");
+    change("Minimum", "6");
+    change("Maximum", "9");
     change("Rest time (sec)", "135");
     change("Weight step", "1.25");
     change("Load unit", "units");
@@ -135,8 +142,8 @@ describe("workout plan editor", () => {
     expect(picker.queryByText("Жим от груди")).toBeNull();
     fireEvent.click(picker.getByRole("button", { name: "Разгибание ног" }).querySelector("img")!);
     expect(button("Move down: Разгибание ног").disabled).toBe(true);
-    expect(screen.getByLabelText<HTMLInputElement>("Maximum reps").value).toBe("15");
-    change("SETS", "7");
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum").value).toBe("15");
+    change("Sets", "7");
     const reopened = openPicker();
     expect(reopened.queryByText("Разгибание ног")).toBeNull();
     fireEvent(screen.getByRole("dialog", { name: "Add exercise" }), new Event("cancel", { cancelable: true }));
@@ -155,9 +162,9 @@ describe("workout plan editor", () => {
     const save = button("Save workout");
     expect(save.disabled).toBe(true);
     fireEvent.click(openPicker().getByRole("button", { name: "Leg Extension" }));
-    change("Minimum reps", "16");
+    change("Minimum", "16");
     expect(save.disabled).toBe(true);
-    change("Minimum reps", "8");
+    change("Minimum", "8");
     change("Rest time (sec)", "29");
     fireEvent.click(button("Close"));
     expect(save.disabled).toBe(true);
