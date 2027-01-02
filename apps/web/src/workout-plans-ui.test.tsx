@@ -25,6 +25,70 @@ describe("workout plan editor", () => {
 
   afterEach(cleanup);
 
+  it("only offers deletion for saved plans and confirms before removing one from the schedule", async () => {
+    fireEvent.click(button("Create workout"));
+    expect(screen.queryByLabelText("Workout menu")).toBeNull();
+    fireEvent.click(button("Cancel"));
+    fireEvent.click(button("Edit: Default"));
+    change("Workout name", "Unsaved name");
+    const requestDelete = () => {
+      fireEvent.click(screen.getByLabelText("Workout menu"));
+      fireEvent.click(button("Delete workout"));
+      return within(screen.getByRole("alertdialog", { name: /Default/ }));
+    };
+    const confirmation = requestDelete();
+    expect(confirmation.getByText(/current workout, history and recorded sets/)).toBeTruthy();
+    fireEvent.click(confirmation.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByDisplayValue("Unsaved name")).toBeTruthy();
+    expect((await guestApi("/settings/program")).templates).toHaveLength(1);
+    fireEvent.click(requestDelete().getByRole("button", { name: "Delete workout" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Edit: Default" })).toBeNull();
+    expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("");
+    expect(button("Create workout").disabled).toBe(false);
+  });
+
+  it("previews a localized guide and icon-only video without selecting the machine", () => {
+    localStorage.setItem("kirfit_language", "ru");
+    localStorage.setItem("kirfit_exercise_name_language", "en");
+    fireEvent.click(button("Edit: Default"));
+    fireEvent.click(button("Добавить упражнение"));
+    const picker = within(screen.getByRole("dialog", { name: "Добавить упражнение" }));
+    change("Серия тренажёров", "BodyCraft XPress");
+    change("Поиск по названию", "calf raise");
+    fireEvent.click(button("Информация об упражнении: Leg Press Calf Raise"));
+    const preview = within(screen.getByRole("dialog", { name: "Leg Press Calf Raise" }));
+    expect(preview.getByRole("img", { name: "Leg Press Calf Raise" }).getAttribute("src"))
+      .toBe("/exercise-images/xpress-calf-raise.webp");
+    expect(preview.getByText(/дополнительный модуль для жима ногами/)).toBeTruthy();
+    expect(preview.getByText(/голеностопных суставах/)).toBeTruthy();
+    const video = preview.getByRole("link", { name: "Смотреть на YouTube" });
+    expect(video.getAttribute("href")).toBe("https://youtu.be/SpGFc3tVyLo");
+    expect(video.textContent).toBe("");
+    expect(video.querySelector("svg")).toBeTruthy();
+    fireEvent.click(preview.getByRole("button", { name: "Закрыть" }));
+    expect(picker.getByRole<HTMLInputElement>("searchbox").value).toBe("calf raise");
+    expect(picker.getByRole<HTMLSelectElement>("combobox").value).toBe("BodyCraft XPress");
+    fireEvent.click(picker.getByRole("button", { name: "Leg Press Calf Raise" }));
+    expect(button("Настройки тренажёра: Leg Press Calf Raise")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Шаг нагрузки").value).toBe("1");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Единица нагрузки" }).value).toBe("units");
+  });
+
+  it("closes only the preview on Escape and omits unavailable guide content", () => {
+    fireEvent.click(button("Edit: Default"));
+    const picker = openPicker();
+    change("Machine series", "BodyCraft XPress");
+    change("Search by name", "hockey");
+    fireEvent.click(button("Exercise info: Hockey Slap Shot"));
+    const preview = screen.getByRole("dialog", { name: "Hockey Slap Shot" });
+    expect(within(preview).queryByRole("link")).toBeNull();
+    expect(preview.querySelector("p")).toBeNull();
+    fireEvent(preview, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Hockey Slap Shot" })).toBeNull();
+    expect(picker.getByRole("button", { name: "Hockey Slap Shot" })).toBeTruthy();
+  });
+
   it("remembers BodyCraft and adds a movement independently of its Insignia namesake", () => {
     fireEvent.click(button("Edit: Default"));
     const picker = openPicker();

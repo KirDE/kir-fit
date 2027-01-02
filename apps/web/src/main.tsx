@@ -57,6 +57,7 @@ import type { Exercise, Session, WorkoutExercise } from "./types";
 import { Nutrition, NutritionDashboardCard } from "./Nutrition";
 import { series } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
+import { isXpress, maxXpressLevel, usesXpressLevels, validXpressLevel } from "../../api/src/exercise-load";
 import { ExerciseGuide, ExerciseVideoLink } from "./ExerciseGuide";
 import { ExercisePicker } from "./ExercisePicker";
 import { WorkoutPlans } from "./WorkoutPlans";
@@ -159,6 +160,7 @@ function App() {
         {view === "home" && (
           <Dashboard
             start={() => setView("workout")}
+            settings={() => setView("admin")}
             weight={() => setView("progress")}
             nutrition={() => setView("nutrition")}
           />
@@ -489,10 +491,12 @@ function Login({ done }: { done: () => void }) {
 }
 function Dashboard({
   start,
+  settings,
   weight,
   nutrition,
 }: {
   start: () => void;
+  settings: () => void;
   weight: () => void;
   nutrition: () => void;
 }) {
@@ -504,25 +508,28 @@ function Dashboard({
     );
   }, []);
   if (!d) return <Loading />;
-  const next = new Date(`${String(d.nextWorkout).slice(0, 10)}T12:00:00`),
-    lang = getLanguage(),
-    nextDay = localizedWeekdays().find(
-      (day) => day.value === next.getDay(),
-    )!.name;
+  const next = d.nextWorkout && new Date(`${String(d.nextWorkout).slice(0, 10)}T12:00:00`);
+  const nextDay = next && localizedWeekdays().find((day) => day.value === next.getDay())?.name;
   return (
     <section>
       <Header title="Kir Fit" />
       <div className="hero">
         <p className="eyebrow">{tr("nextWorkout")}</p>
-        <h1>{nextDay}</h1>
-        <p>
-          {d.template?.name || "Default"} · {d.template?.exerciseCount ?? 8}{" "}
-          {lang === "ru" ? "упражнений" : tr("exercises").toLowerCase()}
-        </p>
-        <button className="primary big" onClick={start}>
-          <Dumbbell />
-          {tr(d.hasActiveWorkout ? "continueWorkout" : "startWorkout")}
-        </button>
+        {d.template ? <>
+          <h1>{nextDay || d.template.name}</h1>
+          <p>
+            {nextDay ? d.template.name : tr("noScheduledDays")} · {d.template.exerciseCount}{" "}
+            {getLanguage() === "ru" ? "упражнений" : tr("exercises").toLowerCase()}
+          </p>
+        </> : !d.hasActiveWorkout && <p>{tr("noWorkoutPlans")}</p>}
+        {d.hasActiveWorkout || d.template ? (
+          <button className="primary big" onClick={start}>
+            <Dumbbell />
+            {tr(d.hasActiveWorkout ? "continueWorkout" : "startWorkout")}
+          </button>
+        ) : (
+          <button className="primary big" onClick={settings}><Settings /> {tr("settings")}</button>
+        )}
       </div>
       <NutritionDashboardCard open={nutrition} />
       <div className="grid">
@@ -621,6 +628,7 @@ export function Workout({ done }: { done: () => void }) {
       if (active) setS(active);
       else {
         const dashboard = await api("/dashboard");
+        if (!dashboard.template) return setS(null);
         setS(
           await api("/workouts/start", {
             method: "POST",
@@ -631,7 +639,7 @@ export function Workout({ done }: { done: () => void }) {
           }),
         );
       }
-    });
+    }).catch(() => setS(null));
   }, []);
   useEffect(() => {
     if (restTimer === null) return;
@@ -699,7 +707,7 @@ export function Workout({ done }: { done: () => void }) {
     if (index >= count) setIndex(Math.max(0, count - 1));
   }, [index, s, showCompleted]);
   if (s === undefined) return <Loading />;
-  if (!s) return <p>{tr("startError")}</p>;
+  if (!s) return <><p>{tr("startError")}</p><button className="primary" onClick={done}>{tr("home")}</button></>;
 
   const rest =
     restTimer === null ? null : remainingRestSeconds(restTimer, clockNow);
@@ -757,21 +765,23 @@ export function Workout({ done }: { done: () => void }) {
     setActionBusy(true);
     setFinishError("");
     try {
-      await api(`/workouts/${s.id}/active`, { method: "DELETE" });
-      discardWorkout(s.id);
-      clearRest();
       if (action === "cancel") {
+        await api(`/workouts/${s.id}/active`, { method: "DELETE" });
+        discardWorkout(s.id);
+        clearRest();
         done();
         return;
       }
-      const dashboard = await api("/dashboard");
       const restarted = await api("/workouts/start", {
         method: "POST",
         body: JSON.stringify({
-          templateId: s.templateId || dashboard.template.id,
+          templateId: s.templateId,
+          restartSessionId: s.id,
           clientMutationId: uuid(),
         }),
       });
+      discardWorkout(s.id);
+      clearRest();
       setIndex(0);
       setExerciseOpen(false);
       setShowCompleted(false);
@@ -975,9 +985,9 @@ export function Workout({ done }: { done: () => void }) {
               {showCompleted ? <EyeOff /> : <Eye />}{" "}
               {showCompleted ? tr("hideCompleted") : tr("showAllExercises")}
             </button>
-            <button type="button" onClick={() => setWorkoutAction("restart")}>
+            {!s.template?.archived && <button type="button" onClick={() => setWorkoutAction("restart")}>
               <RotateCcw /> {tr("restartWorkout")}
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => {
@@ -1327,9 +1337,11 @@ function ExerciseCard({
     notes: string;
   }) => Promise<void>;
 }) {
-  const [weight, setWeight] = useState<number | "">(
-      ex.sets.at(-1)?.weight ?? ex.lastWeight ?? "",
-    ),
+  const levels = usesXpressLevels(ex.exercise.id, ex.measurementUnit);
+  const loadLabel = (load: number) => levels ? `${tr("level")} ${load}` : `${load} ${tr(ex.measurementUnit)}`;
+  const lastWeight = ex.sets.at(-1)?.weight ?? ex.lastWeight;
+  const initialWeight = levels && !validXpressLevel(lastWeight) ? 1 : lastWeight ?? "";
+  const [weight, setWeight] = useState<number | "">(initialWeight),
     [reps, setReps] = useState(
       ex.sets.at(-1)?.reps ?? ex.lastReps ?? ex.minReps,
     ),
@@ -1348,7 +1360,7 @@ function ExerciseCard({
     [settingsBusy, setSettingsBusy] = useState(false),
     [selectedSet, setSelectedSet] = useState<any>();
   useEffect(() => {
-    setWeight(ex.sets.at(-1)?.weight ?? ex.lastWeight ?? "");
+    setWeight(initialWeight);
     setReps(ex.sets.at(-1)?.reps ?? ex.lastReps ?? ex.minReps);
     setRir(ex.sets.at(-1)?.rir ?? ex.lastRir ?? null);
     setPlannedSets(ex.plannedSets);
@@ -1358,7 +1370,7 @@ function ExerciseCard({
     setCustomName(ex.customName || "");
     setNotes(ex.notes || "");
     setSelectedSet(undefined);
-  }, [ex.id]);
+  }, [ex.id, levels]);
   return (
     <div className="exercise-card">
       <ZoomableImage
@@ -1418,7 +1430,7 @@ function ExerciseCard({
                 await updateSettings({
                   plannedSets,
                   restSeconds: configuredRestSeconds,
-                  increment,
+                  increment: usesXpressLevels(ex.exercise.id, measurementUnit) ? 1 : increment,
                   measurementUnit,
                   customName,
                   notes,
@@ -1470,23 +1482,26 @@ function ExerciseCard({
               step={15}
               suffix={tr("secondsShort")}
             />
-            <NumberStep
+            {usesXpressLevels(ex.exercise.id, measurementUnit) ? (
+              <span>{tr("levelStep")} · 1</span>
+            ) : <NumberStep
               label={tr("weightStep")}
               value={increment}
               set={(value) => setIncrement(Math.max(0.1, value))}
               step={0.5}
               suffix={tr(measurementUnit)}
-            />
+            />}
             <fieldset className="unit-picker">
               <legend>{tr("loadUnit")}</legend>
               {(["kg", "units"] as const).map((unit) => (
                 <button
                   type="button"
                   key={unit}
+                  disabled={isXpress(ex.exercise.id) && ex.sets.length > 0 && ex.measurementUnit !== unit}
                   className={measurementUnit === unit ? "selected" : ""}
                   onClick={() => setMeasurementUnit(unit)}
                 >
-                  {tr(unit)}
+                  {tr(usesXpressLevels(ex.exercise.id, unit) ? "levels" : unit)}
                 </button>
               ))}
             </fieldset>
@@ -1506,7 +1521,7 @@ function ExerciseCard({
         <div className="completed-sets">
           {ex.sets.map((set) => (
             <button key={set.id} onClick={() => setSelectedSet(set)}>
-              ✓ {set.weight} {tr(ex.measurementUnit)} × {set.reps}
+              ✓ {loadLabel(set.weight)} × {set.reps}
               {set.rir !== null ? ` · RIR ${set.rir}` : ""}
             </button>
           ))}
@@ -1528,7 +1543,7 @@ function ExerciseCard({
               </button>
             </div>
             <strong>
-              {selectedSet.weight} {tr(ex.measurementUnit)} × {selectedSet.reps}
+              {loadLabel(selectedSet.weight)} × {selectedSet.reps}
               {selectedSet.rir !== null ? ` · RIR ${selectedSet.rir}` : ""}
             </strong>
             <button
@@ -1545,22 +1560,27 @@ function ExerciseCard({
         </div>
       )}
       <div className="inputs">
-        <NumberStep
+        {levels ? (
+          <LevelScale value={validXpressLevel(weight) ? weight : 1} set={setWeight} />
+        ) : <NumberStep
           label={ex.measurementUnit === "kg" ? tr("weight") : tr("loadInUnits")}
           value={weight}
           set={setWeight}
           step={ex.increment}
           suffix={tr(ex.measurementUnit)}
-        />
+        />}
         <NumberStep label={tr("reps")} value={reps} set={setReps} step={1} />
       </div>
-      {ex.suggestIncrease && <div className="tip">{tr("increaseTip")}</div>}
+      {ex.suggestIncrease && (!levels || ex.sets.every((set) => set.weight < maxXpressLevel)) && (
+        <div className="tip">{tr(levels ? "increaseLevelTip" : "increaseTip")}</div>
+      )}
       <div className="complete-row">
         <button
           className="primary big complete"
           disabled={
             ex.sets.length >= ex.plannedSets ||
             weight === "" ||
+            (levels && !validXpressLevel(weight)) ||
             weight < 0 ||
             reps < 1
           }
@@ -1593,6 +1613,21 @@ function ExerciseCard({
     </div>
   );
 }
+function LevelScale({ value, set }: { value: number; set: (level: number) => void }) {
+  return (
+    <div className="number no-suffix exercise-level" role="group" aria-label={tr("level")}>
+      <span>{tr("level")} (1–{maxXpressLevel})</span>
+      <div>
+        <button type="button" disabled={value <= 1} onClick={() => set(value - 1)}>−</button>
+        <output>{value}</output>
+        <button type="button" disabled={value >= maxXpressLevel} onClick={() => set(value + 1)}>+</button>
+      </div>
+      <input type="range" min={1} max={maxXpressLevel} step={1} aria-label={tr("level")}
+        value={value} onChange={(event) => set(event.target.valueAsNumber)} />
+    </div>
+  );
+}
+
 function NumberStep({
   label,
   value,

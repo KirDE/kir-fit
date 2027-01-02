@@ -1005,7 +1005,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-leg-curl",
@@ -1028,7 +1028,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-leg-press",
@@ -1053,7 +1053,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-squat",
@@ -1079,7 +1079,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-standing-calf-raise",
@@ -1099,7 +1099,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-calf-raise",
@@ -1122,7 +1122,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-side-squat",
@@ -1149,7 +1149,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-hip-abduction",
@@ -1172,7 +1172,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-hip-adduction",
@@ -1195,7 +1195,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-glute-kickback",
@@ -1217,7 +1217,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-mid-row",
@@ -1244,7 +1244,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-one-arm-row",
@@ -1271,7 +1271,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-seated-low-row",
@@ -1298,7 +1298,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-front-pull-down",
@@ -1323,7 +1323,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-bench-press",
@@ -1348,7 +1348,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-cable-press",
@@ -1373,7 +1373,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-incline-bench-press",
@@ -1398,7 +1398,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-incline-cable-press",
@@ -1423,7 +1423,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-cable-fly",
@@ -1448,7 +1448,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-decline-cable-press",
@@ -1473,7 +1473,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-cable-low-fly",
@@ -1498,7 +1498,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-self-stabilizing-cable-press",
@@ -1525,7 +1525,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-cable-crossover",
@@ -1549,7 +1549,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-oblique-twist",
@@ -1571,7 +1571,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-ab-crunch",
@@ -1595,7 +1595,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-side-bends",
@@ -1617,7 +1617,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-biceps-curl-with-straight-bar",
@@ -1640,7 +1640,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-single-cable-curl",
@@ -1663,7 +1663,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-triceps-push-down",
@@ -1686,7 +1686,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-triceps-kickback",
@@ -1709,7 +1709,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-triceps-extension",
@@ -1729,7 +1729,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-shoulder-press",
@@ -1752,7 +1752,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-cable-shoulder-press",
@@ -1775,7 +1775,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-front-raise",
@@ -1797,7 +1797,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-lateral-raise",
@@ -1819,7 +1819,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-shrugs",
@@ -1842,7 +1842,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-upright-row",
@@ -1865,7 +1865,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-internal-rotator",
@@ -1887,7 +1887,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-external-rotator",
@@ -1909,7 +1909,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-rear-deltoid-fly",
@@ -1932,7 +1932,7 @@
       "minReps": 8,
       "maxReps": 15,
       "defaultRestSeconds": 90,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-golf-swing",
@@ -1952,7 +1952,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-tennis-forehand",
@@ -1972,7 +1972,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-tennis-backhand",
@@ -1992,7 +1992,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-bowling",
@@ -2012,7 +2012,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-baseball-throw",
@@ -2032,7 +2032,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-baseball-bat-swing",
@@ -2052,7 +2052,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-football-throw",
@@ -2072,7 +2072,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     },
     {
       "id": "xpress-hockey-slap-shot",
@@ -2092,7 +2092,7 @@
       "minReps": 8,
       "maxReps": 12,
       "defaultRestSeconds": 120,
-      "defaultIncrement": 2.5
+      "defaultIncrement": 1
     }
   ]
 }

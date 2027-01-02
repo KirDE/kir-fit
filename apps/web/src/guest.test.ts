@@ -13,6 +13,100 @@ Object.defineProperty(globalThis, "localStorage", {
 
 describe("guest persistence", () => {
   beforeEach(() => values.clear());
+  it("archives a plan, clears only its days and preserves history and the current workout", async () => {
+    const post = (path: string, data: object = {}) =>
+      guestApi(path, { method: "POST", body: JSON.stringify(data) });
+    const original = (await guestApi("/settings/program")).templates[0];
+    const draft = { name: "Home", exercises: [original.exercises[0]] };
+    const { templates } = await post("/settings/workouts", draft);
+    const templateId = templates[1].id;
+    await guestApi("/settings/program", { method: "PATCH", body: JSON.stringify({ assignments: [
+      { weekday: 0, templateId }, { weekday: 1, templateId: original.id }, { weekday: 3, templateId },
+    ] }) });
+    const start = (restartSessionId?: string) => post("/workouts/start", { templateId, restartSessionId });
+    const record = (workout: any) => post(`/workouts/${workout.id}/sets`, {
+      workoutExerciseId: workout.exercises[0].id, setNumber: 1, weight: 40, reps: 12,
+    });
+    const previous = await start();
+    await record(previous);
+    await post(`/workouts/${previous.id}/finish`);
+    const history = await guestApi("/history");
+    const current = await start((await start()).id);
+    await record(current);
+    const path = `/settings/workouts/${templateId}`;
+    const after = await guestApi(path, { method: "DELETE" });
+    expect(after.templates.map((plan: any) => plan.id)).toEqual([original.id]);
+    expect(after.assignments).toEqual([{ weekday: 1, templateId: original.id }]);
+    expect(after.preferredWeekdays).toEqual([1]);
+    expect((await guestApi("/dashboard")).template.id).toBe(original.id);
+    await expect(start(current.id)).rejects.toThrow();
+    await expect(guestApi(path, { method: "PATCH", body: JSON.stringify(draft) })).rejects.toThrow();
+    await expect(guestApi("/settings/program", { method: "PATCH",
+      body: JSON.stringify({ assignments: [{ weekday: 2, templateId }] }) })).rejects.toThrow();
+    const active = await guestApi("/workouts/active");
+    expect(active).toMatchObject({ id: current.id, template: { archived: true } });
+    expect(active.exercises[0].sets[0].weight).toBe(40);
+    expect(await guestApi("/history")).toEqual(history);
+    await post(`/workouts/${current.id}/finish`);
+    await expect(start()).rejects.toThrow();
+    const replacement = await post("/settings/workouts", { ...draft, name: "HOME" });
+    expect(replacement.templates[1].id).not.toBe(templateId);
+    expect((await guestApi("/history"))[0].template.name).toBe("Home");
+  });
+
+  it("keeps an empty programme after deleting the last plan until a new one is created", async () => {
+    const original = (await guestApi("/settings/program")).templates[0];
+    await guestApi(`/settings/workouts/${original.id}`, { method: "DELETE" });
+    expect(await guestApi("/settings/program")).toEqual({ templates: [], assignments: [], preferredWeekdays: [] });
+    expect(await guestApi("/dashboard")).toMatchObject({ template: null, nextWorkout: null });
+    await expect(guestApi("/workouts/start", { method: "POST" })).rejects.toThrow();
+    const created = await guestApi("/settings/workouts", {
+      method: "POST", body: JSON.stringify({ name: original.name, exercises: [original.exercises[0]] }),
+    });
+    const next = await guestApi("/workouts/start", { method: "POST" });
+    expect(next.templateId).toBe(created.templates[0].id);
+    expect(next.templateId).not.toBe(original.id);
+  });
+
+  it("keeps XPress levels across workouts and respects a switch to kilograms", async () => {
+    const catalogue = await guestApi("/exercises");
+    const xpress = catalogue.filter((entry: { id: string }) => entry.id.startsWith("xpress-"));
+    expect(xpress).toHaveLength(48);
+    expect(xpress.every((entry: { defaultIncrement: number }) => entry.defaultIncrement === 1)).toBe(true);
+    const post = (path: string, payload: object) =>
+      guestApi(path, { method: "POST", body: JSON.stringify(payload) });
+    const entry = {
+      exerciseId: "xpress-leg-press", sets: 2, minReps: 8, maxReps: 12, restSeconds: 90,
+      increment: 1, measurementUnit: "units",
+    };
+    const program = await post("/settings/workouts", { name: "Home", exercises: [entry] });
+    const templateId = program.templates.at(-1).id;
+    const first = await post("/workouts/start", { templateId });
+    expect(first.exercises[0]).toMatchObject({ measurementUnit: "units", increment: 1 });
+    const save = (weight: number) => post(`/workouts/${first.id}/sets`, {
+      workoutExerciseId: first.exercises[0].id, setNumber: 1, weight, reps: 10,
+    });
+    for (const weight of [0, 1.5, 21]) await expect(save(weight)).rejects.toThrow("Invalid BodyCraft level");
+    await save(12);
+    await post(`/workouts/${first.id}/finish`, {});
+    const second = await post("/workouts/start", { templateId });
+    expect(second.exercises[0].lastWeight).toBe(12);
+    const switchUnit = (measurementUnit: string) => guestApi(`/workouts/${second.id}/exercises/${second.exercises[0].id}/settings`, {
+      method: "PATCH", body: JSON.stringify({ measurementUnit, increment: 2.5, plannedSets: 2, restSeconds: 90 }),
+    });
+    expect((await switchUnit("kg")).exercises[0].lastWeight).toBeNull();
+    expect((await switchUnit("units")).exercises[0]).toMatchObject({ increment: 1, lastWeight: null });
+    await post(`/workouts/${second.id}/sets`, { workoutExerciseId: second.exercises[0].id, setNumber: 1, weight: 10, reps: 8 });
+    await expect(switchUnit("kg")).rejects.toThrow("Cannot change the load unit");
+    await post(`/workouts/${second.id}/finish`, {});
+    await guestApi(`/settings/workouts/${templateId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Home", exercises: [{ ...entry, measurementUnit: "kg", increment: 2.5 }] }),
+    });
+    const third = await post("/workouts/start", { templateId });
+    expect(third.exercises[0]).toMatchObject({ measurementUnit: "kg", increment: 2.5, lastWeight: null });
+  });
+
   it("keeps an active workout and completed set in local storage", async () => {
     const started: any = await guestApi("/workouts/start", {
       method: "POST",

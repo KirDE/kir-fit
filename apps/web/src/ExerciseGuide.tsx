@@ -1,4 +1,3 @@
-import { ExternalLink } from "lucide-react";
 import { getLanguage, tr } from "./i18n";
 import type { Exercise } from "./types";
 import videos from "./exerciseVideos.json";
@@ -9,10 +8,13 @@ export function ExerciseVideoLink({ id }: { id: string }) {
   const url = exerciseVideos.get(id);
   if (!url) return null;
   const tennis = id === "xpress-tennis-forehand" || id === "xpress-tennis-backhand";
+  const label = tr(tennis ? "tennisVideo" : "exerciseVideo");
   return (
-    <a className="exercise-video" href={url} target="_blank" rel="noopener noreferrer">
-      {tr(tennis ? "tennisVideo" : "exerciseVideo")}
-      <ExternalLink size={16} aria-hidden="true" />
+    <a className="exercise-video" href={url} target="_blank" rel="noopener noreferrer" aria-label={label}>
+      <svg width="28" height="20" viewBox="0 0 28 20" aria-hidden="true">
+        <rect width="28" height="20" rx="5" fill="#f00" />
+        <path d="M11 5.5v9l8-4.5z" fill="#fff" />
+      </svg>
     </a>
   );
 }
@@ -51,6 +53,15 @@ const muscleNames: Record<string, { de: string; ru: string }> = {
 };
 
 export function ExerciseGuide({ exercise }: { exercise: Exercise }) {
+  return (
+    <>
+      <ExerciseVideoLink id={exercise.id} />
+      <ExerciseGuideText exercise={exercise} />
+    </>
+  );
+}
+
+export function ExerciseGuideText({ exercise }: { exercise: Exercise }) {
   const language = getLanguage();
   const description = (language === "ru" ? exercise.descriptionRu : language === "de" ? exercise.descriptionDe : null)
     || exercise.description;
@@ -60,7 +71,6 @@ export function ExerciseGuide({ exercise }: { exercise: Exercise }) {
     language === "en" ? name : muscleNames[name]?.[language] ?? name);
   return (
     <>
-      <ExerciseVideoLink id={exercise.id} />
       {description && <p>{description}</p>}
       {instructions && <p>{instructions}</p>}
       {targets.length > 0 && <p><b>{tr("targets")}:</b> {targets.join(", ")}</p>}

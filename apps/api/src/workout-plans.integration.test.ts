@@ -2,6 +2,7 @@ import { BigNumber } from "@prisma/orm-postgres/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
 import request from "supertest";
+import { createStarterTemplateIfMissing } from "./queries.js";
 
 describe.skipIf(!process.env.DATABASE_URL)("named workout plans and schedule", () => {
   const prefix = `plans-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -125,6 +126,49 @@ sortOrder: 1})});
     expect(ids(await start(repeatedPlan))).toEqual([...machineIds].reverse());
     const settings = await get("/api/settings/program");
     expect(settings.body.templates.find((t: any) => t.id === repeatedPlan).exercises.map((e: any) => e.exerciseId)).toEqual(machineIds);
+  });
+
+  it("archives the owner's last plan without losing sessions, recreating it on seed or allowing stale starts", async () => {
+    const owner = `Bearer ${jwt.sign({ sub: otherUid }, secret)}`;
+    const client = request(api.app);
+    const path = `/api/settings/workouts/${foreignId}`;
+    const start = (restartSessionId?: string) => client.post("/api/workouts/start").set("Authorization", owner)
+      .send({ templateId: foreignId, restartSessionId, clientMutationId: crypto.randomUUID() });
+    const record = (workout: any) => client.post(`/api/workouts/${workout.id}/sets`).set("Authorization", owner)
+      .send({ workoutExerciseId: workout.exercises[0].id, setNumber: 1, weight: 25, reps: 10, clientMutationId: crypto.randomUUID() });
+    expect((await client.delete(path).set("Authorization", `Bearer ${token}`)).status).toBe(404);
+    const completed = (await start()).body;
+    expect((await record(completed)).status).toBe(201);
+    expect((await client.post(`/api/workouts/${completed.id}/finish`).set("Authorization", owner).send({})).status).toBe(200);
+    const first = (await start()).body;
+    const current = (await start(first.id)).body;
+    expect(current.id).not.toBe(first.id);
+    expect((await record(current)).status).toBe(201);
+
+    const removed = await client.delete(path).set("Authorization", owner);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ templates: [], assignments: [], preferredWeekdays: [] });
+    const archived = await api.db.orm.public.WorkoutTemplate.where({ id: foreignId }).firstOrThrow();
+    expect(archived.archived).toBe(true);
+    expect(await createStarterTemplateIfMissing(api.db, archived.programId)).toBeNull();
+    const dashboard = await client.get("/api/dashboard").set("Authorization", owner);
+    expect(dashboard.body).toMatchObject({ template: null, nextWorkout: null });
+    expect((await start()).status).toBe(404);
+    expect((await start(current.id)).status).toBe(404);
+    const draft = { name: "default", exercises: [entry(machineIds[1])] };
+    expect((await client.patch(path).set("Authorization", owner).send(draft)).status).toBe(404);
+    expect((await client.patch("/api/settings/program").set("Authorization", owner)
+      .send({ assignments: [{ weekday: 0, templateId: foreignId }] })).status).toBe(400);
+    const recreated = await client.post("/api/settings/workouts").set("Authorization", owner).send(draft);
+    expect(recreated.status).toBe(201);
+    expect(recreated.body.templates).toHaveLength(1);
+    expect(recreated.body.templates[0].id).not.toBe(foreignId);
+    const active = await client.get("/api/workouts/active").set("Authorization", owner);
+    expect(active.body).toMatchObject({ id: current.id, template: { archived: true } });
+    expect(active.body.exercises[0].sets[0].weight).toBe(25);
+    const history = await client.get("/api/history").set("Authorization", owner);
+    expect(history.body[0]).toMatchObject({ id: completed.id, templateId: foreignId });
+    expect(history.body[0].exercises[0].sets[0].weight).toBe(25);
   });
 
 });

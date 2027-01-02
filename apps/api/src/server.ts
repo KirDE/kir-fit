@@ -1,5 +1,6 @@
 import express from "express";
 import { analogueIds } from "./analogues.js";
+import { isXpress, loadSettings, usesXpressLevels, validXpressLevel } from "./exercise-load.js";
 import { exportWorkout } from "./history-export.js";
 import { starterExerciseIds } from "./catalog.js";
 import { registerWorkoutPlanRoutes } from "./workout-plans.js";
@@ -655,7 +656,7 @@ app.get(
       Number.isFinite(Date.parse(localDate))
         ? new Date(`${localDate}T12:00:00`)
         : new Date();
-    const nextWorkout = program
+    const nextWorkout = program?.dayAssignments.length
       ? nextWorkoutDay(
           dayAnchor,
           program.preferredWeekdays.filter((day) => day !== null),
@@ -708,18 +709,20 @@ app.post(
     const body = z
       .object({
         templateId: z.string(),
+        restartSessionId: z.string().min(1).optional(),
         clientMutationId: z.string().uuid(),
         introWeeks: z.boolean().optional(),
       })
       .parse(req.body);
     const existing = await sessions(db)
-      .where({ clientMutationId: body.clientMutationId })
+      .where({ clientMutationId: body.clientMutationId, userId: userId(req), templateId: body.templateId })
       .first();
     if (existing) return res.json(serializeSession(existing));
     const template = await db.orm.public.WorkoutTemplate.where({
       id: body.templateId,
+      archived: false,
     })
-      .where((r) => r.program.some({ userId: userId(req) }))
+      .where((r) => r.program.some({ userId: userId(req), active: true }))
       .include("exercises", (q) =>
         q
           .orderBy((r) => r.sortOrder.asc())
@@ -803,7 +806,9 @@ app.post(
             templateExercise.exerciseId,
             previousSet
               ? {
-                  weight: previousSet.weight,
+                  weight: isXpress(templateExercise.exerciseId) &&
+                    previousExercise.measurementUnit !== templateExercise.measurementUnit
+                    ? null : previousSet.weight,
                   reps: previousSet.reps,
                   rir: previousSet.rir,
                 }
@@ -812,43 +817,54 @@ app.post(
         }),
       ),
     );
-    const session = await sessions(db).create({
-      userId: userId(req),
-      templateId: template.id,
-      clientMutationId: body.clientMutationId,
-      exercises: (q) =>
-        q.create(
-          orderedExercises.map((t, index) => {
-            if (!t.exercise) throw new Error("Missing template exercise");
-            const previous = previousInputs.get(t.exerciseId);
-            return {
-              exerciseId: t.exerciseId,
-              sortOrder: index + 1,
-              plannedSets:
-                body.introWeeks && t.exercise.exerciseType === "compound"
-                  ? Math.min(2, t.sets)
-                  : t.sets,
-              minReps: t.minReps,
-              maxReps: t.maxReps,
-              restSeconds: t.restSeconds,
-              increment: t.increment,
-              measurementUnit: t.measurementUnit,
-              customName: t.customName,
-              notes: t.notes,
-              lastWeight: previous?.weight ?? null,
-              lastReps: previous?.reps ?? null,
-              lastRir: previous?.rir ?? null,
-              exerciseNameSnapshot: t.exercise.nameEn,
-              machineId: t.exercise.machines[0]?.id ?? null,
-              machineSettingsSnapshot: t.exercise.machines[0]
-                ? {
-                    seat: t.exercise.machines[0].seatSetting,
-                    backrest: t.exercise.machines[0].backrestSetting,
-                  }
-                : null,
-            };
-          }),
-        ),
+    const session = await db.transaction(async (tx) => {
+      // Recheck after loading history. Archiving and restarting must not race
+      // between discarding the old workout and creating its replacement.
+      await tx.orm.public.WorkoutTemplate.where({ id: template.id, archived: false })
+        .forUpdate().firstOrThrow();
+      if (body.restartSessionId) {
+        await required(tx.orm.public.WorkoutSession.where({
+          id: body.restartSessionId, userId: userId(req), templateId: template.id, status: "active",
+        }).deleteFirst());
+      }
+      return sessions(tx).create({
+        userId: userId(req),
+        templateId: template.id,
+        clientMutationId: body.clientMutationId,
+        exercises: (q) =>
+          q.create(
+            orderedExercises.map((t, index) => {
+              if (!t.exercise) throw new Error("Missing template exercise");
+              const previous = previousInputs.get(t.exerciseId);
+              return {
+                exerciseId: t.exerciseId,
+                sortOrder: index + 1,
+                plannedSets:
+                  body.introWeeks && t.exercise.exerciseType === "compound"
+                    ? Math.min(2, t.sets)
+                    : t.sets,
+                minReps: t.minReps,
+                maxReps: t.maxReps,
+                restSeconds: t.restSeconds,
+                increment: t.increment,
+                measurementUnit: t.measurementUnit,
+                customName: t.customName,
+                notes: t.notes,
+                lastWeight: previous?.weight ?? null,
+                lastReps: previous?.reps ?? null,
+                lastRir: previous?.rir ?? null,
+                exerciseNameSnapshot: t.exercise.nameEn,
+                machineId: t.exercise.machines[0]?.id ?? null,
+                machineSettingsSnapshot: t.exercise.machines[0]
+                  ? {
+                      seat: t.exercise.machines[0].seatSetting,
+                      backrest: t.exercise.machines[0].backrestSetting,
+                    }
+                  : null,
+              };
+            }),
+          ),
+      });
     });
     res.status(201).json(serializeSession(session));
   }),
@@ -938,6 +954,7 @@ app.post(
           )
           .first();
         const previousSet = previous?.sets[0];
+        const defaults = loadSettings(exerciseId, num(exercise.defaultIncrement));
         await tx.orm.public.WorkoutExercise.create({
           sessionId,
           exerciseId,
@@ -952,8 +969,8 @@ app.post(
             source?.restSeconds ??
             previous?.restSeconds ??
             exercise.defaultRestSeconds,
-          increment: previous?.increment ?? exercise.defaultIncrement,
-          measurementUnit: previous?.measurementUnit ?? "kg",
+          increment: previous?.increment ?? decimal(defaults.increment),
+          measurementUnit: previous?.measurementUnit ?? defaults.measurementUnit,
           customName: previous?.customName ?? null,
           notes: previous?.notes ?? null,
           lastWeight: previousSet?.weight ?? null,
@@ -1031,6 +1048,7 @@ app.post(
             r.session.some({ userId: userId(req), status: "active" }),
           )
           .include("session")
+          .forUpdate()
           .firstOrThrow();
         const existing =
           (await tx.orm.public.WorkoutSet.where({
@@ -1058,6 +1076,8 @@ app.post(
           // Keep the original mutation ID and avoid replaying old last-set values.
           return existing;
         }
+        if (usesXpressLevels(ex.exerciseId, ex.measurementUnit) && !validXpressLevel(body.weight))
+          throw Object.assign(new Error("Invalid BodyCraft level"), { status: 400 });
         const set = await tx.orm.public.WorkoutSet.create({
           workoutExerciseId: ex.id,
           setNumber: body.setNumber,
@@ -1119,17 +1139,23 @@ app.patch(
           .optional(),
       })
       .parse(req.body);
-    const exercise = await db.orm.public.WorkoutExercise.where({
-      id: req.params.exerciseId,
-      sessionId: req.params.sessionId,
-    })
-      .where((r) => r.session.some({ userId: userId(req), status: "active" }))
-      .include("session")
-      .firstOrThrow();
-    await db.transaction(async (tx) => {
+    const exercise = await db.transaction(async (tx) => {
+      const exercise = await tx.orm.public.WorkoutExercise.where({
+        id: req.params.exerciseId,
+        sessionId: req.params.sessionId,
+      })
+        .where((r) => r.session.some({ userId: userId(req), status: "active" }))
+        .include("session")
+        .forUpdate()
+        .firstOrThrow();
+      const switchLoad = isXpress(exercise.exerciseId) && exercise.measurementUnit !== body.measurementUnit;
+      if (switchLoad && await tx.orm.public.WorkoutSet.where({ workoutExerciseId: exercise.id }).first())
+        throw Object.assign(new Error("Cannot change the load unit of logged sets"), { status: 409 });
+      if (usesXpressLevels(exercise.exerciseId, body.measurementUnit)) body.increment = 1;
       await required(
         tx.orm.public.WorkoutExercise.where({ id: exercise.id }).updateFirst({
           ...body,
+          ...(switchLoad ? { lastWeight: null } : {}),
           increment: decimal(body.increment),
         }),
       );
@@ -1144,6 +1170,7 @@ app.patch(
         customName: body.customName,
         ...(body.notes === undefined ? {} : { notes: body.notes }),
       });
+      return exercise;
     });
     const session = await sessions(db)
       .where({ id: exercise.sessionId })

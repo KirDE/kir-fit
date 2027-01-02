@@ -19,6 +19,16 @@ describe("active workout menu", () => {
     vi.restoreAllMocks();
   });
 
+  it("can continue and finish an archived plan's active workout but cannot restart it", async () => {
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    await guestApi(`/settings/workouts/${active.templateId}`, { method: "DELETE" });
+    render(<Workout done={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText("Workout menu"));
+    expect(screen.queryByRole("button", { name: "Restart workout" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Finish workout" })).toBeTruthy();
+    expect((await guestApi("/workouts/active")).id).toBe(active.id);
+  });
+
   it("shows a localized XPress video on the workout card and in its technique view", async () => {
     const active = await guestApi("/workouts/start", { method: "POST" });
     for (const exerciseId of ["xpress-standing-calf-raise", "xpress-calf-raise"]) {
@@ -33,6 +43,8 @@ describe("active workout menu", () => {
     expect(standing.querySelector("img")?.getAttribute("src")).toBe("/exercise-images/xpress-standing-calf-raise.webp");
     fireEvent.click(screen.getByRole("button", { name: /Leg Press Calf Raise · BodyCraft XPress/ }));
     const link = screen.getByRole("link", { name: "Смотреть на YouTube" });
+    expect(link.textContent).toBe("");
+    expect(link.querySelector("svg")).toBeTruthy();
     expect(link.getAttribute("href")).toBe("https://youtu.be/SpGFc3tVyLo");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
@@ -40,8 +52,30 @@ describe("active workout menu", () => {
     const guide = within(screen.getByRole("dialog", { name: "Leg Press Calf Raise" }));
     expect(guide.getByRole("img").getAttribute("src")).toBe("/exercise-images/xpress-calf-raise.webp");
     expect(guide.getByRole("link").getAttribute("href")).toBe(link.getAttribute("href"));
+    expect(guide.getByRole("link").textContent).toBe("");
     expect(guide.getByText(/дополнительный модуль для жима ногами/)).toBeTruthy();
     expect(guide.getByText(/голеностопных суставах/)).toBeTruthy();
+  });
+
+  it("uses a 1–20 level scale for an XPress addition and logs the selected level", async () => {
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    const updated = await guestApi(`/workouts/${active.id}/exercises`, {
+      method: "POST", body: JSON.stringify({ exerciseId: "xpress-leg-press" }),
+    });
+    expect(updated.exercises.at(-1)).toMatchObject({ measurementUnit: "units", increment: 1 });
+    render(<Workout done={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Leg Press · BodyCraft XPress/ }));
+    const levels = within(screen.getByRole("group", { name: "Level" }));
+    const slider = levels.getByRole<HTMLInputElement>("slider", { name: "Level" });
+    expect([slider.min, slider.max, slider.step, slider.value]).toEqual(["1", "20", "1", "1"]);
+    expect(levels.getByRole<HTMLButtonElement>("button", { name: "−" }).disabled).toBe(true);
+    fireEvent.click(levels.getByRole("button", { name: "+" }));
+    expect(slider.value).toBe("2");
+    fireEvent.change(slider, { target: { value: "20" } });
+    expect(levels.getByRole<HTMLButtonElement>("button", { name: "+" }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Complete set/ }));
+    await screen.findByText(/Level 20 ×/);
+    expect((await guestApi("/workouts/active")).exercises.at(-1).sets[0].weight).toBe(20);
   });
 
   it("shows a shared XPress tennis video and omits unavailable guide content", async () => {

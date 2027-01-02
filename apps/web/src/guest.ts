@@ -1,5 +1,6 @@
 import catalog from "../../api/prisma/exercise-catalog.json";
 import { catalogImage, hasCatalogImage } from "../../api/prisma/catalog";
+import { isXpress, loadSettings, usesXpressLevels, validXpressLevel } from "../../api/src/exercise-load";
 import { analogueIds } from "../../api/src/analogues";
 import { exportWorkout } from "../../api/src/history-export";
 const STORAGE = "kirfit_guest_data_v1";
@@ -154,7 +155,7 @@ exercises.push(...catalog.optionalExercises.map((entry) => ({
   machines: [],
 })));
 
-type GuestPlan = { id: string; name: string; exercises: any[]; orderChangedAt?: string };
+type GuestPlan = { archived?: boolean; id: string; name: string; exercises: any[]; orderChangedAt?: string };
 type State = {
   templates: GuestPlan[];
   assignments: { weekday: number; templateId: string }[];
@@ -239,7 +240,7 @@ const summary = (s: any) => {
     volume: sets.reduce((n: number, x: any) => n + x.weight * x.reps, 0),
   };
 };
-const session = (s: any) => ({
+const serializeGuestSession = (s: any) => ({
   ...copy(s),
   summary: summary(s),
   exercises: s.exercises.map((e: any) => ({
@@ -261,6 +262,13 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     return guestNutritionApi(path, init);
   }
   const state = load();
+  const plans = () => state.templates.filter((plan) => !plan.archived);
+  const session = (s: any) => {
+    const result = serializeGuestSession(s);
+    if (s.status === "active" && state.templates.some((plan) => plan.id === s.templateId && plan.archived))
+      result.template = { ...result.template, archived: true };
+    return result;
+  };
   const method = init.method || "GET";
   if (path === "/exercises") return copy(exercises);
   if (path === "/exercises/history") {
@@ -272,10 +280,12 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     const last = state.sessions.filter((s) => s.status === "completed").at(-1);
     const current = state.weights.at(-1)?.weight;
     return {
-      nextWorkout: nextDay(state.preferredWeekdays),
+      nextWorkout: state.assignments.length ? nextDay(state.preferredWeekdays) : null,
       template: (() => {
         const day = new Date(nextDay(state.preferredWeekdays)).getDay();
-        const template = state.templates.find((item) => item.id === state.assignments.find((entry) => entry.weekday === day)?.templateId) || state.templates[0];
+        const available = plans();
+        const template = available.find((item) => item.id === state.assignments.find((entry) => entry.weekday === day)?.templateId) || available[0];
+        if (!template) return null;
         return { id: template.id, name: template.name, exerciseCount: template.exercises.length };
       })(),
       last: last ? summary(last) : null,
@@ -290,12 +300,18 @@ export async function guestApi(path: string, init: RequestInit = {}) {
   }
   if (path === "/workouts/start") {
     const old = state.sessions.find((s) => s.status === "active");
-    if (old) return session(old);
-    const intro = body(init).introWeeks;
+    const { templateId, restartSessionId, introWeeks: intro } = body(init);
+    const available = plans();
     const scheduledDay = new Date(nextDay(state.preferredWeekdays)).getDay();
-    const templateId = body(init).templateId || state.assignments.find((entry) => entry.weekday === scheduledDay)?.templateId || state.templates[0].id;
-    const template = state.templates.find((entry) => entry.id === templateId);
+    const scheduled = state.assignments.find((entry) => entry.weekday === scheduledDay);
+    const id = templateId ?? scheduled?.templateId ?? available[0]?.id;
+    const template = available.find((entry) => entry.id === id);
     if (!template) throw new Error("Workout not found");
+    if (restartSessionId !== undefined) {
+      if (!old || old.id !== restartSessionId || old.templateId !== template.id)
+        throw new Error("Active workout not found");
+      state.sessions = state.sessions.filter((item) => item !== old);
+    } else if (old) return session(old);
     const eligible = new Set(template.exercises.map((entry) => entry.exerciseId));
     const previousWorkout = [...state.sessions].reverse()
       .filter((item) => item.status === "completed" && item.templateId === template.id &&
@@ -336,11 +352,11 @@ export async function guestApi(path: string, init: RequestInit = {}) {
           minReps: config.minReps,
           maxReps: config.maxReps,
           restSeconds: config.restSeconds,
-          increment: config.increment,
-          measurementUnit: config.measurementUnit || "kg",
+          ...loadSettings(e.id, config.increment, config.measurementUnit),
           customName: config.customName || null,
           notes: config.notes || null,
-          lastWeight: settings?.lastWeight ?? null,
+          lastWeight: isXpress(e.id) && settings?.measurementUnit !== config.measurementUnit
+            ? null : settings?.lastWeight ?? null,
           lastReps: settings?.lastReps ?? null,
           lastRir: settings?.lastRir ?? null,
           sets: [],
@@ -370,8 +386,7 @@ export async function guestApi(path: string, init: RequestInit = {}) {
         plannedSets: source?.plannedSets ?? settings?.plannedSets ?? entry.defaultSets,
         minReps: source?.minReps ?? entry.minReps, maxReps: source?.maxReps ?? entry.maxReps,
         restSeconds: source?.restSeconds ?? settings?.restSeconds ?? entry.defaultRestSeconds,
-        increment: settings?.increment ?? entry.defaultIncrement,
-        measurementUnit: settings?.measurementUnit || "kg",
+        ...loadSettings(entry.id, settings?.increment ?? entry.defaultIncrement, settings?.measurementUnit),
         customName: settings?.customName || null, notes: settings?.notes || null,
         lastWeight: settings?.lastWeight ?? null, lastReps: settings?.lastReps ?? null,
         lastRir: settings?.lastRir ?? null, sets: [],
@@ -399,6 +414,8 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     const s = state.sessions.find((x) => x.id === sessionId);
     const b = body(init),
       e = s.exercises.find((x: any) => x.id === b.workoutExerciseId);
+    if (usesXpressLevels(e.exercise.id, e.measurementUnit) && !validXpressLevel(b.weight))
+      throw new Error("Invalid BodyCraft level");
     const row = {
       id: crypto.randomUUID(),
       setNumber: b.setNumber,
@@ -416,6 +433,7 @@ export async function guestApi(path: string, init: RequestInit = {}) {
         plannedSets: e.plannedSets,
         measurementUnit: e.measurementUnit,
       }),
+      ...(isXpress(e.exercise.id) && { measurementUnit: e.measurementUnit, increment: e.increment }),
       lastWeight: b.weight,
       lastReps: b.reps,
       lastRir: b.rir ?? null,
@@ -428,13 +446,18 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     const s = state.sessions.find((x) => x.id === m![1]);
     const e = s.exercises.find((x: any) => x.id === m![2]);
     const settings = body(init);
+    if (isXpress(e.exercise.id) && e.measurementUnit !== settings.measurementUnit) {
+      if (e.sets.length) throw new Error("Cannot change the load unit of logged sets");
+      e.lastWeight = null;
+    }
+    if (usesXpressLevels(e.exercise.id, settings.measurementUnit)) settings.increment = 1;
     e.plannedSets = settings.plannedSets;
     e.restSeconds = settings.restSeconds;
     e.increment = settings.increment;
     e.measurementUnit = settings.measurementUnit;
     e.customName = settings.customName || null;
     e.notes = settings.notes || null;
-    const config = state.templates.find((template) => template.id === s.templateId)?.exercises.find((entry) => entry.exerciseId === e.exercise.id);
+    const config = plans().find((template) => template.id === s.templateId)?.exercises.find((entry) => entry.exerciseId === e.exercise.id);
     if (config) Object.assign(config, {
       customized: true, sets: settings.plannedSets, restSeconds: settings.restSeconds,
       increment: settings.increment, measurementUnit: settings.measurementUnit,
@@ -442,6 +465,8 @@ export async function guestApi(path: string, init: RequestInit = {}) {
     });
     state.exerciseSettings[e.exercise.id] = {
       ...state.exerciseSettings[e.exercise.id],
+      ...(isXpress(e.exercise.id) && state.exerciseSettings[e.exercise.id]?.measurementUnit !== settings.measurementUnit
+        ? { lastWeight: null } : {}),
       plannedSets: settings.plannedSets,
       restSeconds: settings.restSeconds,
       increment: settings.increment,
@@ -564,35 +589,47 @@ export async function guestApi(path: string, init: RequestInit = {}) {
   }
   const program = () => ({
     preferredWeekdays: [...state.preferredWeekdays], assignments: copy(state.assignments),
-    templates: state.templates.map((template) => ({ ...copy(template), exercises: template.exercises.map((entry) => ({ ...entry, exercise: copy(exercises.find((item) => item.id === entry.exerciseId)) })) })),
+    templates: plans().map((template) => ({ ...copy(template), exercises: template.exercises.map((entry) => ({ ...entry, exercise: copy(exercises.find((item) => item.id === entry.exerciseId)) })) })),
   });
   if (path === "/settings/program" && method === "GET") return program();
   if (path === "/settings/program" && method === "PATCH") {
     const payload = body(init);
-    const assignments = payload.assignments || payload.preferredWeekdays?.map((weekday: number) => ({ weekday, templateId: state.assignments.find((day) => day.weekday === weekday)?.templateId || state.templates[0].id }));
-    if (!Array.isArray(assignments) || !assignments.length || assignments.length > 7 || new Set(assignments.map((a: any) => a.weekday)).size !== assignments.length || assignments.some((day: any) => !Number.isInteger(day.weekday) || day.weekday < 0 || day.weekday > 6 || !state.templates.some((template) => template.id === day.templateId)))
+    const assignments = payload.assignments || payload.preferredWeekdays?.map((weekday: number) => ({ weekday, templateId: state.assignments.find((day) => day.weekday === weekday)?.templateId || plans()[0]?.id }));
+    if (!Array.isArray(assignments) || !assignments.length || assignments.length > 7 || new Set(assignments.map((a: any) => a.weekday)).size !== assignments.length || assignments.some((day: any) => !Number.isInteger(day.weekday) || day.weekday < 0 || day.weekday > 6 || !plans().some((template) => template.id === day.templateId)))
       throw new Error("Select valid training days and workouts");
     state.assignments = assignments;
     state.preferredWeekdays = assignments.map((day: any) => day.weekday).sort((a: number, b: number) => a - b);
     save(state); return program();
   }
   const planMatch = path.match(/^\/settings\/workouts(?:\/([^/]+))?$/);
+  if (planMatch?.[1] && method === "DELETE") {
+    const plan = plans().find((item) => item.id === planMatch[1]);
+    if (!plan) throw new Error("Workout not found");
+    plan.archived = true;
+    state.assignments = state.assignments.filter((day) => day.templateId !== plan.id);
+    state.preferredWeekdays = state.assignments.map((day) => day.weekday).sort((a, b) => a - b);
+    save(state);
+    return program();
+  }
   if (planMatch && (method === "POST" || method === "PATCH")) {
     const payload = body(init); const name = String(payload.name || "").trim();
     const entries = payload.exercises;
     if (!name || name.length > 80 || !Array.isArray(entries) || !entries.length || entries.length > 50 ||
       new Set(entries.map((e: any) => e.exerciseId)).size !== entries.length || entries.some((e: any) => !exercises.some((item) => item.id === e.exerciseId) || !Number.isInteger(e.sets) || e.sets < 1 || e.sets > 20 || !Number.isInteger(e.minReps) || !Number.isInteger(e.maxReps) || e.minReps < 1 || e.maxReps > 100 || e.minReps > e.maxReps || !Number.isInteger(e.restSeconds) || e.restSeconds < 30 || e.restSeconds > 600 || !(e.increment > 0 && e.increment <= 100) || !["kg", "units"].includes(e.measurementUnit)))
       throw new Error("Invalid workout settings");
-    const existing = method === "PATCH" ? state.templates.find((template) => template.id === planMatch[1]) : undefined;
+    const existing = method === "PATCH" ? plans().find((template) => template.id === planMatch[1]) : undefined;
     if (method === "PATCH" && !existing) throw new Error("Workout not found");
-    if (state.templates.some((template) => template.id !== existing?.id && template.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("A workout with this name already exists");
+    if (plans().some((template) => template.id !== existing?.id && template.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("A workout with this name already exists");
     const template: GuestPlan = existing || { id: crypto.randomUUID(), name, exercises: [] };
     if (existing && (existing.exercises.length !== entries.length ||
         existing.exercises.some((entry, index) => entry.exerciseId !== entries[index].exerciseId))) {
       template.orderChangedAt = new Date().toISOString();
     }
     template.name = name;
-    template.exercises = entries.map((entry: any) => ({ ...template.exercises.find((item) => item.exerciseId === entry.exerciseId), ...entry, customized: true }));
+    template.exercises = entries.map((entry: any) => ({
+      ...template.exercises.find((item) => item.exerciseId === entry.exerciseId), ...entry,
+      ...loadSettings(entry.exerciseId, entry.increment, entry.measurementUnit), customized: true,
+    }));
     if (!existing) state.templates.push(template);
     save(state); return program();
   }
