@@ -19,7 +19,8 @@ const tx = { orm: { public: {
   WorkoutExercise: {
     where: (where: object) => ({
       where: (filter: (row: unknown) => unknown) => ({
-        include: () => ({forUpdate() { return this; }, firstOrThrow: () => db.exercise({
+        forUpdate: () => ({ firstOrThrow: async () => ({}) }),
+        include: () => ({firstOrThrow: () => db.exercise({
           where: {...where, session: filter({session: {some: (condition: object) => condition}})},
           include: {session: true},
         })}),

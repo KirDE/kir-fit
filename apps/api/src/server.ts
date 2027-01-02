@@ -722,7 +722,7 @@ app.post(
       id: body.templateId,
       archived: false,
     })
-      .where((r) => r.program.some({ userId: userId(req), active: true }))
+      .where((r) => r.program.some({ userId: userId(req) }))
       .include("exercises", (q) =>
         q
           .orderBy((r) => r.sortOrder.asc())
@@ -1040,16 +1040,16 @@ app.post(
     const rir = body.rir ?? null;
     const saveSet = () =>
       db.transaction(async (tx) => {
-        const ex = await tx.orm.public.WorkoutExercise.where({
+        const ownedExercise = tx.orm.public.WorkoutExercise.where({
           id: body.workoutExerciseId,
           sessionId: req.params.sessionId,
         })
           .where((r) =>
             r.session.some({ userId: userId(req), status: "active" }),
-          )
-          .include("session")
-          .forUpdate()
-          .firstOrThrow();
+          );
+        // Prisma row locks cannot be combined with a relation include.
+        await ownedExercise.forUpdate().firstOrThrow();
+        const ex = await ownedExercise.include("session").firstOrThrow();
         const existing =
           (await tx.orm.public.WorkoutSet.where({
             clientMutationId: body.clientMutationId,
@@ -1140,14 +1140,14 @@ app.patch(
       })
       .parse(req.body);
     const exercise = await db.transaction(async (tx) => {
-      const exercise = await tx.orm.public.WorkoutExercise.where({
+      const ownedExercise = tx.orm.public.WorkoutExercise.where({
         id: req.params.exerciseId,
         sessionId: req.params.sessionId,
       })
-        .where((r) => r.session.some({ userId: userId(req), status: "active" }))
-        .include("session")
-        .forUpdate()
-        .firstOrThrow();
+        .where((r) => r.session.some({ userId: userId(req), status: "active" }));
+      // Prisma row locks cannot be combined with a relation include.
+      await ownedExercise.forUpdate().firstOrThrow();
+      const exercise = await ownedExercise.include("session").firstOrThrow();
       const switchLoad = isXpress(exercise.exerciseId) && exercise.measurementUnit !== body.measurementUnit;
       if (switchLoad && await tx.orm.public.WorkoutSet.where({ workoutExerciseId: exercise.id }).first())
         throw Object.assign(new Error("Cannot change the load unit of logged sets"), { status: 409 });
