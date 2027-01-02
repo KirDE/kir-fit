@@ -1,9 +1,27 @@
 # Exercise catalogue
 
-Fit offers 51 machines across two series. Life Fitness Insignia has 23 models
-and Technogym Selection 900 has 28. The eight original starter IDs and 43
-optional entries live in `apps/api/prisma/exercise-catalog.json`. Both the Prisma
-seed and guest mode use this catalogue and the same image paths and captions.
+Fit offers 99 entries across three series. Life Fitness Insignia has 23 models,
+Technogym Selection 900 has 28 and BodyCraft XPress has 48 movements. The Prisma
+seed and guest mode share the eight starter IDs and 91 optional entries in
+`apps/api/prisma/exercise-catalog.json`.
+
+Each BodyCraft movement has its own `xpress-` ID and names in English, German
+and Russian. The 42 illustrated exercises in `XpressPoster.pdf` have setup and
+movement instructions in all three languages. The four other poster movements
+and two additions from `videos.pdf` have no written instructions. Muscle lists
+follow the poster where provided.
+XPress uses the app's fallback icon until an image is supplied.
+
+The workout card, technique view and Settings catalogue link to BODYCRAFT
+demonstrations by exercise ID via `apps/web/src/exerciseVideos.json`. The
+44 distinct videos for 45 movements come from the supplied QR guide and
+[XPress playlist](https://www.youtube.com/playlist?list=PLXZccO748TaqpzfO5U5kN7Rc-beh1eJwa).
+Standing Calf Raise (31) and Bowling (42) are separate entries from the QR guide.
+Leg Press Calf Raise (32) retains the poster's `xpress-calf-raise` ID and uses
+the same optional side attachment as Leg Press (38).
+Forehand and backhand share Tennis Swing, and Baseball
+Throw uses Overhand Pitch. Baseball Bat Swing, Football Throw and Hockey Slap
+Shot have no matching video.
 
 ## Existing workouts and new plans
 
@@ -15,10 +33,10 @@ new default plan receives the eight starter exercises.
 
 Both the plan editor in Settings and Edit in the active workout overview use
 `ExercisePicker`. The selector above search starts on Life Fitness Insignia.
-It also offers Technogym Selection 900 and All machines. The browser remembers
+It also offers Technogym Selection 900, BodyCraft XPress and All machines. The browser remembers
 the last choice across both editors in `kirfit_machine_series`. Search matches
 the displayed name, English model name or series. A mixed plan may include
-both brands of the same movement. Only an exact exercise ID is excluded once
+the same movement from several brands. Only an exact exercise ID is excluded once
 selected. The separate Settings catalogue can also add a model to an active
 workout.
 

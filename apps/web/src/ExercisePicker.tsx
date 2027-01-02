@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Plus, Search, X } from "lucide-react";
-import { insignia, selection, series } from "../../api/prisma/catalog";
+import { insignia, machineSeries, series } from "../../api/prisma/catalog";
 import { analogueIds } from "../../api/src/analogues";
 import { api } from "./api";
 import { exerciseName, tr } from "./i18n";
@@ -9,7 +9,7 @@ import type { Exercise } from "./types";
 const seriesKey = "kirfit_machine_series";
 function rememberedSeries() {
   const saved = localStorage.getItem(seriesKey);
-  return saved === selection || saved === "all" ? saved : insignia;
+  return saved && (machineSeries.includes(saved) || saved === "all") ? saved : insignia;
 }
 
 export function ExercisePicker({ includedIds, exercises, replace, onClose, onAdd }: {
@@ -90,8 +90,7 @@ export function ExercisePicker({ includedIds, exercises, replace, onClose, onAdd
             setFilter(event.target.value);
             localStorage.setItem(seriesKey, event.target.value);
           }}>
-            <option value={insignia}>{insignia}</option>
-            <option value={selection}>{selection}</option>
+            {machineSeries.map((name) => <option key={name} value={name}>{name}</option>)}
             <option value="all">{tr("allMachines")}</option>
           </select>
         )}

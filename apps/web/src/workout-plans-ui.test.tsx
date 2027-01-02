@@ -25,6 +25,18 @@ describe("workout plan editor", () => {
 
   afterEach(cleanup);
 
+  it("remembers BodyCraft and adds a movement independently of its Insignia namesake", () => {
+    fireEvent.click(button("Edit: Default"));
+    const picker = openPicker();
+    fireEvent.change(picker.getByRole("combobox"), { target: { value: "BodyCraft XPress" } });
+    change("Search by name", "shoulder press");
+    fireEvent.click(picker.getByRole("button", { name: "Shoulder Press" }));
+    const reopened = openPicker();
+    expect(reopened.getByRole<HTMLSelectElement>("combobox").value).toBe("BodyCraft XPress");
+    expect(reopened.queryByRole("button", { name: "Shoulder Press" })).toBeNull();
+    expect(reopened.getByRole("button", { name: "Cable Shoulder Press" })).toBeTruthy();
+  });
+
   it("mixes brands, remembers the series and replaces only the draft prescription", async () => {
     const active = await guestApi("/workouts/start", { method: "POST" });
     fireEvent.click(button("Edit: Default"));

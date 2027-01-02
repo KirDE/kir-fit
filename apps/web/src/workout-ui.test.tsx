@@ -2,8 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Workout } from "./main";
+import { ExerciseGuide } from "./ExerciseGuide";
 import { guestApi } from "./guest";
 import { queue } from "./offline";
+import type { Exercise } from "./types";
 
 describe("active workout menu", () => {
   beforeEach(() => {
@@ -15,6 +17,48 @@ describe("active workout menu", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("shows a localized XPress video on the workout card and in its technique view", async () => {
+    const active = await guestApi("/workouts/start", { method: "POST" });
+    for (const exerciseId of ["xpress-standing-calf-raise", "xpress-calf-raise"]) {
+      await guestApi(`/workouts/${active.id}/exercises`, {
+        method: "POST", body: JSON.stringify({ exerciseId }),
+      });
+    }
+    localStorage.setItem("kirfit_language", "ru");
+    localStorage.setItem("kirfit_exercise_name_language", "en");
+    render(<Workout done={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /Standing Calf Raise · BodyCraft XPress/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Leg Press Calf Raise · BodyCraft XPress/ }));
+    const link = screen.getByRole("link", { name: "Смотреть на YouTube" });
+    expect(link.getAttribute("href")).toBe("https://youtu.be/SpGFc3tVyLo");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    fireEvent.click(screen.getByRole("button", { name: "Leg Press Calf Raise — enlarge" }));
+    const guide = within(screen.getByRole("dialog", { name: "Leg Press Calf Raise" }));
+    expect(guide.getByRole("link").getAttribute("href")).toBe(link.getAttribute("href"));
+    expect(guide.getByText(/дополнительный модуль для жима ногами/)).toBeTruthy();
+    expect(guide.getByText(/голеностопных суставах/)).toBeTruthy();
+  });
+
+  it("shows a shared XPress tennis video and omits unavailable guide content", async () => {
+    const catalogue: Exercise[] = await guestApi("/exercises");
+    const guide = (id: string) => <ExerciseGuide exercise={catalogue.find((entry) => entry.id === id)!} />;
+    localStorage.setItem("kirfit_language", "de");
+    const { container, rerender } = render(guide("xpress-tennis-backhand"));
+    expect(screen.getByRole("link", { name: "Tennisschlag auf YouTube" }).getAttribute("href"))
+      .toBe("https://youtu.be/XBOkIbIKQNw");
+    expect(screen.getByText(/Tennis-Rückhand/)).toBeTruthy();
+    for (const id of ["xpress-baseball-throw", "xpress-standing-calf-raise", "xpress-bowling"]) {
+      rerender(guide(id));
+      expect(screen.getByRole("link", { name: "Auf YouTube ansehen" })).toBeTruthy();
+      expect(container.querySelector("p")).toBeNull();
+    }
+    rerender(guide("xpress-hockey-slap-shot"));
+    expect(container.childElementCount).toBe(0);
+    rerender(guide("leg-press"));
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("allows an incomplete workout to be finished from the overflow menu", async () => {
